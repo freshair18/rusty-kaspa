@@ -268,16 +268,16 @@ fn insufficient_rbf_feerate_reports_conflict() {
         else {
             panic!("expected the conflicting transaction to be rejected under {policy:?}");
         };
-        let conflict = match (policy, &err) {
-            (RbfPolicy::Forbidden, RuleError::RejectDoubleSpendInMempoolWithFee(conflict))
-            | (RbfPolicy::Mandatory, RuleError::RejectRbfFeerateTooLow(conflict)) => conflict,
-            _ => panic!("unexpected rejection under {policy:?}: {err:?}"),
+        let RuleError::RejectMempoolConflictWithFee { conflict, feerate_too_low } = &err else {
+            panic!("unexpected rejection under {policy:?}: {err:?}");
         };
+        assert_eq!(*feerate_too_low, policy == RbfPolicy::Mandatory);
         assert_eq!(conflict.transaction_id, existing.id());
         assert_eq!(conflict.outpoint, outpoint);
         assert_eq!(conflict.fee, 10_000);
         assert_eq!(conflict.mass, 400);
         let message = err.to_string();
+        assert_eq!(message.starts_with(&TxRuleError::FeerateTooLow.to_string()), *feerate_too_low);
         assert!(message.contains("fee=10000 sompi, mass=400, feerate=25 sompi/gram"));
         assert!(message.ends_with(&format!("output {outpoint} already spent by transaction {} in the mempool", existing.id())));
     }

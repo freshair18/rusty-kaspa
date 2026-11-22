@@ -4,7 +4,10 @@ use crate::mempool::{
     model::tx::{DoubleSpend, MempoolTransaction, TxRemovalReason},
     tx::RbfPolicy,
 };
-use kaspa_consensus_core::tx::{MutableTransaction, Transaction};
+use kaspa_consensus_core::{
+    mass::{ContextualMasses, Mass},
+    tx::{MutableTransaction, Transaction},
+};
 use std::sync::Arc;
 
 impl Mempool {
@@ -131,8 +134,25 @@ impl Mempool {
     }
 
     fn get_double_spend_conflict(&self, double_spend: &DoubleSpend) -> RuleResult<MempoolConflict> {
-        let owner = self.transaction_pool.get_double_spend_owner(double_spend)?;
-        self.transaction_pool.double_spend_conflict(double_spend, owner)
+        let owner = &self.transaction_pool.get_double_spend_owner(double_spend)?.mtx;
+        match (owner.calculated_fee, owner.calculated_non_contextual_masses) {
+            (Some(fee), Some(non_contextual)) => {
+                let mass = Mass::new(non_contextual, ContextualMasses::new(owner.tx.storage_mass()))
+                    .normalized_max(&self.config.mempool_mass_cofactors);
+                Ok(MempoolConflict { outpoint: double_spend.outpoint, transaction_id: double_spend.owner_id, fee, mass })
+            }
+            // A validated mempool transaction should have both fee and mass populated.
+            _ => Err(double_spend.into()),
+        }
+    }
+
+    pub(crate) fn enrich_double_spend_error(&self, err: RuleError) -> RuleError {
+        if let RuleError::RejectDoubleSpendInMempool(outpoint, owner_id) = err
+            && let Ok(conflict) = self.get_double_spend_conflict(&DoubleSpend::new(outpoint, owner_id))
+        {
+            return RuleError::RejectMempoolConflictWithFee { conflict, feerate_too_low: false };
+        }
+        err
     }
 
     fn validate_double_spending_transaction<'a>(
@@ -141,12 +161,18 @@ impl Mempool {
         double_spend: &DoubleSpend,
     ) -> RuleResult<&'a MempoolTransaction> {
         let owner = self.transaction_pool.get_double_spend_owner(double_spend)?;
-        let conflict = self.transaction_pool.double_spend_conflict(double_spend, owner)?;
-        match transaction.calculated_feerate(&self.config.mempool_mass_cofactors) {
-            Some(feerate) if feerate > conflict.feerate() => Ok(owner),
-            Some(_) => Err(RuleError::RejectRbfFeerateTooLow(conflict)),
-            // The candidate should already have been populated during validation.
-            None => Err(RuleError::RejectDoubleSpendInMempoolWithFee(conflict)),
+        let cofactors = self.config.mempool_mass_cofactors;
+        if let (Some(transaction_feerate), Some(double_spend_feerate)) =
+            (transaction.calculated_feerate(&cofactors), owner.mtx.calculated_feerate(&cofactors))
+        {
+            if transaction_feerate > double_spend_feerate {
+                return Ok(owner);
+            } else {
+                return Err(double_spend.into());
+            }
         }
+        // Getting here is unexpected since both txs should be populated with
+        // fee and mass at this stage but nonetheless we fail gracefully
+        Err(double_spend.into())
     }
 }

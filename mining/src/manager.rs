@@ -315,18 +315,27 @@ impl MiningManager {
         rbf_policy: RbfPolicy,
     ) -> MiningManagerResult<TransactionInsertion> {
         // read lock on mempool
-        let TransactionPreValidation { mut transaction, rbf_conflict } =
-            self.mempool.read().pre_validate_and_populate_transaction(consensus, transaction, rbf_policy)?;
+        let TransactionPreValidation { mut transaction, rbf_conflict } = {
+            let mempool = self.mempool.read();
+            mempool
+                .pre_validate_and_populate_transaction(consensus, transaction, rbf_policy)
+                .map_err(|err| mempool.enrich_double_spend_error(err))?
+        };
         let args = TransactionValidationArgs::new(rbf_conflict.map(|conflict| conflict.feerate()));
         // no lock on mempool
         let validation_result =
             validate_mempool_transaction(consensus, &mut transaction, &args).map_err(|err| match (err, rbf_conflict) {
-                (RuleError::RejectTxRule(TxRuleError::FeerateTooLow), Some(conflict)) => RuleError::RejectRbfFeerateTooLow(conflict),
+                (RuleError::RejectTxRule(TxRuleError::FeerateTooLow), Some(conflict)) => {
+                    RuleError::RejectMempoolConflictWithFee { conflict, feerate_too_low: true }
+                }
                 (err, _) => err,
             });
         // write lock on mempool
         let mut mempool = self.mempool.write();
-        match mempool.post_validate_and_insert_transaction(consensus, validation_result, transaction, priority, orphan, rbf_policy)? {
+        match mempool
+            .post_validate_and_insert_transaction(consensus, validation_result, transaction, priority, orphan, rbf_policy)
+            .map_err(|err| mempool.enrich_double_spend_error(err))?
+        {
             TransactionPostValidation { removed, accepted: Some(accepted_transaction) } => {
                 let unorphaned_transactions = mempool.get_unorphaned_transactions_after_accepted_transaction(&accepted_transaction);
                 drop(mempool);

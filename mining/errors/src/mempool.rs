@@ -66,11 +66,8 @@ pub enum RuleError {
     #[error("output {0} already spent by transaction {1} in the mempool")]
     RejectDoubleSpendInMempool(TransactionOutpoint, TransactionId),
 
-    #[error("{0}")]
-    RejectDoubleSpendInMempoolWithFee(MempoolConflict),
-
-    #[error("{reason}. {0}", reason = TxRuleError::FeerateTooLow)]
-    RejectRbfFeerateTooLow(MempoolConflict),
+    #[error("{prefix}{conflict}", prefix = if *.feerate_too_low { format!("{}. ", TxRuleError::FeerateTooLow) } else { String::new() })]
+    RejectMempoolConflictWithFee { conflict: MempoolConflict, feerate_too_low: bool },
 
     #[error("replace by fee found no double spending transaction in the mempool")]
     RejectRbfNoDoubleSpend,

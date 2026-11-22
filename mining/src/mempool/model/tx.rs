@@ -52,6 +52,12 @@ impl DoubleSpend {
     }
 }
 
+impl From<DoubleSpend> for RuleError {
+    fn from(value: DoubleSpend) -> Self {
+        RuleError::RejectDoubleSpendInMempool(value.outpoint, value.owner_id)
+    }
+}
+
 impl From<&DoubleSpend> for RuleError {
     fn from(value: &DoubleSpend) -> Self {
         RuleError::RejectDoubleSpendInMempool(value.outpoint, value.owner_id)
