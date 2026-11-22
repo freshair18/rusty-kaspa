@@ -3,7 +3,7 @@ use crate::{
     feerate::{FeerateEstimator, FeerateEstimatorArgs},
     mempool::{
         config::Config,
-        errors::{RuleError, RuleResult},
+        errors::{MempoolConflict, RuleError, RuleResult},
         model::{
             map::MempoolTransactionCollection,
             pool::{Pool, TransactionsEdges},
@@ -308,7 +308,22 @@ impl TransactionsPool {
 
     /// Make sure no other transaction in the mempool is already spending an output which one of this transaction inputs spends
     pub(crate) fn check_double_spends(&self, transaction: &MutableTransaction) -> RuleResult<()> {
-        self.spenders.check_double_spends(transaction)
+        if let Some(double_spend) = self.spenders.get_first_double_spend(transaction) {
+            let owner = self.get_double_spend_owner(&double_spend)?;
+            return Err(RuleError::RejectDoubleSpendInMempoolWithFee(self.double_spend_conflict(&double_spend, owner)?));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn double_spend_conflict(&self, double_spend: &DoubleSpend, owner: &MempoolTransaction) -> RuleResult<MempoolConflict> {
+        let cofactors = self.config.mempool_mass_cofactors;
+        match (owner.mtx.calculated_fee, owner.mtx.calculated_normalized_mass(&cofactors)) {
+            (Some(fee), Some(mass)) => {
+                Ok(MempoolConflict { outpoint: double_spend.outpoint, transaction_id: double_spend.owner_id, fee, mass })
+            }
+            // A validated mempool transaction should have both fee and mass populated.
+            _ => Err(double_spend.into()),
+        }
     }
 
     /// Returns the first double spend of every transaction in the mempool double spending on `transaction`

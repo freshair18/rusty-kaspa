@@ -719,11 +719,14 @@ impl<T: AsRef<Transaction>> MutableTransaction<T> {
     /// Relies on floating-point ceiling math from the standard library.
     #[cfg(feature = "std")]
     pub fn calculated_feerate(&self, cofactors: &MassCofactors) -> Option<f64> {
-        self.calculated_non_contextual_masses
-            .map(|non_contextual| {
-                Mass::new(non_contextual, ContextualMasses::new(self.tx.as_ref().storage_mass())).normalized_max(cofactors)
-            })
-            .and_then(|max_mass| self.calculated_fee.map(|fee| fee as f64 / max_mass as f64))
+        Some(self.calculated_fee? as f64 / self.calculated_normalized_mass(cofactors)? as f64)
+    }
+
+    /// Returns the normalized contextual mass used to calculate the transaction's feerate.
+    #[cfg(feature = "std")]
+    pub fn calculated_normalized_mass(&self, cofactors: &MassCofactors) -> Option<u64> {
+        let non_contextual = self.calculated_non_contextual_masses?;
+        Some(Mass::new(non_contextual, ContextualMasses::new(self.tx.as_ref().storage_mass())).normalized_max(cofactors))
     }
 
     /// A function for estimating the amount of memory bytes used by this transaction (dedicated to mempool usage).

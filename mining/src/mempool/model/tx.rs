@@ -3,7 +3,7 @@ use kaspa_consensus_core::{
     mass::MassCofactors,
     tx::{MutableTransaction, Transaction, TransactionId, TransactionOutpoint},
 };
-use kaspa_mining_errors::mempool::RuleError;
+use kaspa_mining_errors::mempool::{MempoolConflict, RuleError};
 use std::{
     fmt::{Display, Formatter},
     sync::Arc,
@@ -52,12 +52,6 @@ impl DoubleSpend {
     }
 }
 
-impl From<DoubleSpend> for RuleError {
-    fn from(value: DoubleSpend) -> Self {
-        RuleError::RejectDoubleSpendInMempool(value.outpoint, value.owner_id)
-    }
-}
-
 impl From<&DoubleSpend> for RuleError {
     fn from(value: &DoubleSpend) -> Self {
         RuleError::RejectDoubleSpendInMempool(value.outpoint, value.owner_id)
@@ -66,7 +60,7 @@ impl From<&DoubleSpend> for RuleError {
 
 pub(crate) struct TransactionPreValidation {
     pub transaction: MutableTransaction,
-    pub feerate_threshold: Option<f64>,
+    pub rbf_conflict: Option<MempoolConflict>,
 }
 
 #[derive(Default)]

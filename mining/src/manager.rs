@@ -315,11 +315,15 @@ impl MiningManager {
         rbf_policy: RbfPolicy,
     ) -> MiningManagerResult<TransactionInsertion> {
         // read lock on mempool
-        let TransactionPreValidation { mut transaction, feerate_threshold } =
+        let TransactionPreValidation { mut transaction, rbf_conflict } =
             self.mempool.read().pre_validate_and_populate_transaction(consensus, transaction, rbf_policy)?;
-        let args = TransactionValidationArgs::new(feerate_threshold);
+        let args = TransactionValidationArgs::new(rbf_conflict.map(|conflict| conflict.feerate()));
         // no lock on mempool
-        let validation_result = validate_mempool_transaction(consensus, &mut transaction, &args);
+        let validation_result =
+            validate_mempool_transaction(consensus, &mut transaction, &args).map_err(|err| match (err, rbf_conflict) {
+                (RuleError::RejectTxRule(TxRuleError::FeerateTooLow), Some(conflict)) => RuleError::RejectRbfFeerateTooLow(conflict),
+                (err, _) => err,
+            });
         // write lock on mempool
         let mut mempool = self.mempool.write();
         match mempool.post_validate_and_insert_transaction(consensus, validation_result, transaction, priority, orphan, rbf_policy)? {
@@ -443,9 +447,9 @@ impl MiningManager {
             let txs = chunk.filter_map(|tx| {
                 let transaction_id = tx.id();
                 match mempool.pre_validate_and_populate_transaction(consensus, tx, rbf_policy) {
-                    Ok(TransactionPreValidation { transaction, feerate_threshold }) => {
-                        if let Some(threshold) = feerate_threshold {
-                            args.set_feerate_threshold(transaction.id(), threshold);
+                    Ok(TransactionPreValidation { transaction, rbf_conflict }) => {
+                        if let Some(conflict) = rbf_conflict {
+                            args.set_feerate_threshold(transaction.id(), conflict.feerate());
                         }
                         Some(transaction)
                     }

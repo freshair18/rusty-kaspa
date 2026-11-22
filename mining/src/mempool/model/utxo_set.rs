@@ -1,9 +1,6 @@
 use std::collections::HashSet;
 
-use crate::mempool::{
-    errors::RuleResult,
-    model::{map::OutpointIndex, tx::DoubleSpend},
-};
+use crate::mempool::model::{map::OutpointIndex, tx::DoubleSpend};
 use kaspa_consensus_core::tx::{MutableTransaction, TransactionId, TransactionOutpoint};
 
 pub(crate) struct MempoolOutpointSpenders {
@@ -31,14 +28,6 @@ impl MempoolOutpointSpenders {
 
     pub(crate) fn get_outpoint_owner_id(&self, outpoint: &TransactionOutpoint) -> Option<&TransactionId> {
         self.outpoint_owner_id.get(outpoint)
-    }
-
-    /// Make sure no other transaction in the mempool is already spending an output which one of this transaction inputs spends
-    pub(crate) fn check_double_spends(&self, transaction: &MutableTransaction) -> RuleResult<()> {
-        match self.get_first_double_spend(transaction) {
-            Some(double_spend) => Err(double_spend.into()),
-            None => Ok(()),
-        }
     }
 
     pub(crate) fn get_first_double_spend(&self, transaction: &MutableTransaction) -> Option<DoubleSpend> {

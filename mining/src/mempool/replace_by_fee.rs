@@ -1,6 +1,6 @@
 use crate::mempool::{
     Mempool,
-    errors::{RuleError, RuleResult},
+    errors::{MempoolConflict, RuleError, RuleResult},
     model::tx::{DoubleSpend, MempoolTransaction, TxRemovalReason},
     tx::RbfPolicy,
 };
@@ -8,7 +8,7 @@ use kaspa_consensus_core::tx::{MutableTransaction, Transaction};
 use std::sync::Arc;
 
 impl Mempool {
-    /// Returns the replace by fee (RBF) constraint fee/mass threshold for an incoming transaction and a policy.
+    /// Returns the mempool conflict that sets the replace by fee (RBF) feerate threshold.
     ///
     /// Fails if the transaction does not meet some condition of the RBF policy, excluding the fee/mass condition.
     ///
@@ -17,7 +17,7 @@ impl Mempool {
         &self,
         transaction: &MutableTransaction,
         rbf_policy: RbfPolicy,
-    ) -> RuleResult<Option<f64>> {
+    ) -> RuleResult<Option<MempoolConflict>> {
         match rbf_policy {
             RbfPolicy::Forbidden => {
                 // When RBF is forbidden, fails early on any double spend
@@ -28,16 +28,14 @@ impl Mempool {
             RbfPolicy::Allowed => {
                 // When RBF is allowed, never fails since both insertion and replacement are possible
                 let double_spends = self.transaction_pool.get_double_spend_transaction_ids(transaction);
-                if double_spends.is_empty() {
-                    Ok(None)
-                } else {
-                    let mut feerate_threshold = 0f64;
-                    for double_spend in double_spends {
-                        // We take the max over all double spends as the required threshold
-                        feerate_threshold = feerate_threshold.max(self.get_double_spend_feerate(&double_spend)?);
+                let mut constraint = None;
+                for double_spend in double_spends {
+                    let conflict = self.get_double_spend_conflict(&double_spend)?;
+                    if constraint.is_none_or(|current: MempoolConflict| conflict.feerate() > current.feerate()) {
+                        constraint = Some(conflict);
                     }
-                    Ok(Some(feerate_threshold))
                 }
+                Ok(constraint)
             }
 
             RbfPolicy::Mandatory => {
@@ -45,10 +43,7 @@ impl Mempool {
                 let double_spends = self.transaction_pool.get_double_spend_transaction_ids(transaction);
                 match double_spends.len() {
                     0 => Err(RuleError::RejectRbfNoDoubleSpend),
-                    1 => {
-                        let feerate_threshold = self.get_double_spend_feerate(&double_spends[0])?;
-                        Ok(Some(feerate_threshold))
-                    }
+                    1 => self.get_double_spend_conflict(&double_spends[0]).map(Some),
                     _ => Err(RuleError::RejectRbfTooManyDoubleSpendingTransactions),
                 }
             }
@@ -135,16 +130,9 @@ impl Mempool {
         }
     }
 
-    fn get_double_spend_feerate(&self, double_spend: &DoubleSpend) -> RuleResult<f64> {
+    fn get_double_spend_conflict(&self, double_spend: &DoubleSpend) -> RuleResult<MempoolConflict> {
         let owner = self.transaction_pool.get_double_spend_owner(double_spend)?;
-        // RBF compares both transactions under the current mempool policy.
-        let cofactors = self.config.mempool_mass_cofactors;
-        match owner.mtx.calculated_feerate(&cofactors) {
-            Some(double_spend_feerate) => Ok(double_spend_feerate),
-            // Getting here is unexpected since a mempool owned tx should be populated with fee
-            // and mass at this stage but nonetheless we fail gracefully
-            None => Err(double_spend.into()),
-        }
+        self.transaction_pool.double_spend_conflict(double_spend, owner)
     }
 
     fn validate_double_spending_transaction<'a>(
@@ -153,18 +141,12 @@ impl Mempool {
         double_spend: &DoubleSpend,
     ) -> RuleResult<&'a MempoolTransaction> {
         let owner = self.transaction_pool.get_double_spend_owner(double_spend)?;
-        let cofactors = self.config.mempool_mass_cofactors;
-        if let (Some(transaction_feerate), Some(double_spend_feerate)) =
-            (transaction.calculated_feerate(&cofactors), owner.mtx.calculated_feerate(&cofactors))
-        {
-            if transaction_feerate > double_spend_feerate {
-                return Ok(owner);
-            } else {
-                return Err(double_spend.into());
-            }
+        let conflict = self.transaction_pool.double_spend_conflict(double_spend, owner)?;
+        match transaction.calculated_feerate(&self.config.mempool_mass_cofactors) {
+            Some(feerate) if feerate > conflict.feerate() => Ok(owner),
+            Some(_) => Err(RuleError::RejectRbfFeerateTooLow(conflict)),
+            // The candidate should already have been populated during validation.
+            None => Err(RuleError::RejectDoubleSpendInMempoolWithFee(conflict)),
         }
-        // Getting here is unexpected since both txs should be populated with
-        // fee and mass at this stage but nonetheless we fail gracefully
-        Err(double_spend.into())
     }
 }

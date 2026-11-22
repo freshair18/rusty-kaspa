@@ -33,9 +33,9 @@ impl Mempool {
         transaction.calculated_non_contextual_masses = Some(consensus.calculate_transaction_non_contextual_masses(&transaction.tx)?);
         self.validate_transaction_limits_in_isolation(&transaction)?;
         self.validate_transaction_std_in_isolation(&transaction)?;
-        let feerate_threshold = self.get_replace_by_fee_constraint(&transaction, rbf_policy)?;
+        let rbf_conflict = self.get_replace_by_fee_constraint(&transaction, rbf_policy)?;
         self.populate_mempool_entries(&mut transaction)?;
-        Ok(TransactionPreValidation { transaction, feerate_threshold })
+        Ok(TransactionPreValidation { transaction, rbf_conflict })
     }
 
     pub(crate) fn post_validate_and_insert_transaction(

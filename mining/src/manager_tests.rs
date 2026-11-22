@@ -332,19 +332,18 @@ mod tests {
                 rbf_policy,
             ));
             match result {
-                Err(RuleError::RejectDoubleSpendInMempool(_, transaction_id)) => {
+                Err(RuleError::RejectDoubleSpendInMempoolWithFee(conflict) | RuleError::RejectRbfFeerateTooLow(conflict)) => {
                     assert_eq!(
                         transaction.id(),
-                        transaction_id,
+                        conflict.transaction_id,
                         "({priority:?}, {orphan:?}, {rbf_policy:?}) the error returned by the mempool should include id {} but provides {}",
                         transaction.id(),
-                        transaction_id
+                        conflict.transaction_id
                     );
+                    assert_eq!(conflict.outpoint, transaction.inputs[0].previous_outpoint);
                 }
                 Err(err) => {
-                    panic!(
-                        "({priority:?}, {orphan:?}, {rbf_policy:?}) the error returned by the mempool should be RuleError::RejectDoubleSpendInMempool but is {err:?}"
-                    );
+                    panic!("({priority:?}, {orphan:?}, {rbf_policy:?}) expected a mempool conflict with fee data, got {err:?}");
                 }
                 Ok(()) => {
                     panic!(
