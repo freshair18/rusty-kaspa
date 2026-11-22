@@ -5,35 +5,18 @@ use kaspa_consensus_core::{
 use std::fmt::{self, Display, Formatter};
 use thiserror::Error;
 
-/// Fee data for a mempool transaction at the time it was checked for a conflict.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MempoolConflict {
-    pub outpoint: TransactionOutpoint,
-    pub transaction_id: TransactionId,
+pub struct ConflictFee {
     /// Fee in sompi.
     pub fee: u64,
     /// Normalized contextual mass under the node's mempool policy.
     pub mass: u64,
 }
 
-impl MempoolConflict {
-    pub fn feerate(&self) -> f64 {
-        self.fee as f64 / self.mass as f64
-    }
-}
-
-impl Display for MempoolConflict {
+impl Display for ConflictFee {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        // Keep the original conflict clause at the end for clients that extract the transaction ID.
-        write!(
-            f,
-            "conflicting transaction fee={} sompi, mass={}, feerate={} sompi/gram. output {} already spent by transaction {} in the mempool",
-            self.fee,
-            self.mass,
-            self.feerate(),
-            self.outpoint,
-            self.transaction_id,
-        )
+        let feerate = self.fee as f64 / self.mass as f64;
+        write!(f, "conflicting transaction fee={} sompi, mass={}, feerate={feerate} sompi/gram. ", self.fee, self.mass)
     }
 }
 
@@ -63,11 +46,9 @@ pub enum RuleError {
     #[error("coinbase transaction {0} cannot be added to the mempool")]
     RejectCoinbase(TransactionId),
 
-    #[error("output {0} already spent by transaction {1} in the mempool")]
-    RejectDoubleSpendInMempool(TransactionOutpoint, TransactionId),
-
-    #[error("{prefix}{conflict}", prefix = if *.feerate_too_low { format!("{}. ", TxRuleError::FeerateTooLow) } else { String::new() })]
-    RejectMempoolConflictWithFee { conflict: MempoolConflict, feerate_too_low: bool },
+    // Keep the original clause at the end for clients that extract the transaction ID.
+    #[error("{fee}output {0} already spent by transaction {1} in the mempool", fee = .2.as_ref().map_or_else(String::new, ToString::to_string))]
+    RejectDoubleSpendInMempool(TransactionOutpoint, TransactionId, Option<ConflictFee>),
 
     #[error("replace by fee found no double spending transaction in the mempool")]
     RejectRbfNoDoubleSpend,

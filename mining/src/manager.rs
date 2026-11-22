@@ -315,27 +315,14 @@ impl MiningManager {
         rbf_policy: RbfPolicy,
     ) -> MiningManagerResult<TransactionInsertion> {
         // read lock on mempool
-        let TransactionPreValidation { mut transaction, rbf_conflict } = {
-            let mempool = self.mempool.read();
-            mempool
-                .pre_validate_and_populate_transaction(consensus, transaction, rbf_policy)
-                .map_err(|err| mempool.enrich_double_spend_error(err))?
-        };
-        let args = TransactionValidationArgs::new(rbf_conflict.map(|conflict| conflict.feerate()));
+        let TransactionPreValidation { mut transaction, feerate_threshold } =
+            self.mempool.read().pre_validate_and_populate_transaction(consensus, transaction, rbf_policy)?;
+        let args = TransactionValidationArgs::new(feerate_threshold);
         // no lock on mempool
-        let validation_result =
-            validate_mempool_transaction(consensus, &mut transaction, &args).map_err(|err| match (err, rbf_conflict) {
-                (RuleError::RejectTxRule(TxRuleError::FeerateTooLow), Some(conflict)) => {
-                    RuleError::RejectMempoolConflictWithFee { conflict, feerate_too_low: true }
-                }
-                (err, _) => err,
-            });
+        let validation_result = validate_mempool_transaction(consensus, &mut transaction, &args);
         // write lock on mempool
         let mut mempool = self.mempool.write();
-        match mempool
-            .post_validate_and_insert_transaction(consensus, validation_result, transaction, priority, orphan, rbf_policy)
-            .map_err(|err| mempool.enrich_double_spend_error(err))?
-        {
+        match mempool.post_validate_and_insert_transaction(consensus, validation_result, transaction, priority, orphan, rbf_policy)? {
             TransactionPostValidation { removed, accepted: Some(accepted_transaction) } => {
                 let unorphaned_transactions = mempool.get_unorphaned_transactions_after_accepted_transaction(&accepted_transaction);
                 drop(mempool);
@@ -456,9 +443,9 @@ impl MiningManager {
             let txs = chunk.filter_map(|tx| {
                 let transaction_id = tx.id();
                 match mempool.pre_validate_and_populate_transaction(consensus, tx, rbf_policy) {
-                    Ok(TransactionPreValidation { transaction, rbf_conflict }) => {
-                        if let Some(conflict) = rbf_conflict {
-                            args.set_feerate_threshold(transaction.id(), conflict.feerate());
+                    Ok(TransactionPreValidation { transaction, feerate_threshold }) => {
+                        if let Some(threshold) = feerate_threshold {
+                            args.set_feerate_threshold(transaction.id(), threshold);
                         }
                         Some(transaction)
                     }

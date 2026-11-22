@@ -3,7 +3,7 @@ use crate::{
     feerate::{FeerateEstimator, FeerateEstimatorArgs},
     mempool::{
         config::Config,
-        errors::{RuleError, RuleResult},
+        errors::{ConflictFee, RuleError, RuleResult},
         model::{
             map::MempoolTransactionCollection,
             pool::{Pool, TransactionsEdges},
@@ -16,6 +16,7 @@ use crate::{
 };
 use kaspa_consensus_core::{
     block::TemplateTransactionSelector,
+    mass::{ContextualMasses, Mass},
     tx::{MutableTransaction, TransactionId, TransactionOutpoint},
 };
 use kaspa_core::{debug, time::unix_now, trace};
@@ -308,7 +309,21 @@ impl TransactionsPool {
 
     /// Make sure no other transaction in the mempool is already spending an output which one of this transaction inputs spends
     pub(crate) fn check_double_spends(&self, transaction: &MutableTransaction) -> RuleResult<()> {
-        self.spenders.check_double_spends(transaction)
+        self.spenders.check_double_spends(transaction).map_err(|err| self.with_conflict_fee(err))
+    }
+
+    pub(crate) fn with_conflict_fee(&self, err: RuleError) -> RuleError {
+        if let RuleError::RejectDoubleSpendInMempool(outpoint, owner_id, None) = err {
+            let fee = self.get(&owner_id).and_then(|owner| {
+                let fee = owner.mtx.calculated_fee?;
+                let non_contextual = owner.mtx.calculated_non_contextual_masses?;
+                let mass = Mass::new(non_contextual, ContextualMasses::new(owner.mtx.tx.storage_mass()))
+                    .normalized_max(&self.config.mempool_mass_cofactors);
+                Some(ConflictFee { fee, mass })
+            });
+            return RuleError::RejectDoubleSpendInMempool(outpoint, owner_id, fee);
+        }
+        err
     }
 
     /// Returns the first double spend of every transaction in the mempool double spending on `transaction`

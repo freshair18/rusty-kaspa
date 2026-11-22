@@ -24,7 +24,7 @@ mod tests {
         config::constants::consensus::{DEFAULT_GAS_PER_LANE_LIMIT, DEFAULT_LANES_PER_BLOCK_LIMIT},
         constants::{MAX_TX_IN_SEQUENCE_NUM, SOMPI_PER_KASPA, TX_VERSION},
         errors::tx::TxRuleError,
-        mass::{BlockLaneLimits, BlockMassLimits, NonContextualMasses, transaction_estimated_serialized_size},
+        mass::{BlockLaneLimits, BlockMassLimits, ContextualMasses, Mass, NonContextualMasses, transaction_estimated_serialized_size},
         subnets::{SUBNETWORK_ID_COINBASE, SUBNETWORK_ID_NATIVE},
         tx::{
             MutableTransaction, ScriptPublicKey, Transaction, TransactionId, TransactionInput, TransactionOutpoint, TransactionOutput,
@@ -315,6 +315,10 @@ mod tests {
                 result.is_ok(),
                 "({priority:?}, {orphan:?}, {rbf_policy:?}) the mempool should accept a valid transaction when it is able to populate its UTXO entries"
             );
+            let accepted = &result.unwrap().accepted[0];
+            let non_contextual = consensus.calculate_transaction_non_contextual_masses(accepted).unwrap();
+            let expected_mass = Mass::new(non_contextual, ContextualMasses::new(accepted.storage_mass()))
+                .normalized_max(&BlockMassLimits::with_shared_limit(MAX_BLOCK_MASS).cofactors());
 
             let mut double_spending_transaction = transaction.clone();
             double_spending_transaction.outputs[0].value += 1; // do some minor change so that txID is different while not increasing fee
@@ -332,8 +336,7 @@ mod tests {
                 rbf_policy,
             ));
             match result {
-                Err(RuleError::RejectMempoolConflictWithFee { conflict, .. }) => {
-                    let transaction_id = conflict.transaction_id;
+                Err(ref err @ RuleError::RejectDoubleSpendInMempool(outpoint, transaction_id, Some(fee))) => {
                     assert_eq!(
                         transaction.id(),
                         transaction_id,
@@ -341,9 +344,20 @@ mod tests {
                         transaction.id(),
                         transaction_id
                     );
+                    assert_eq!(outpoint, transaction.inputs[0].previous_outpoint);
+                    assert_eq!(fee.fee, DEFAULT_MINIMUM_RELAY_TRANSACTION_FEE);
+                    assert_eq!(fee.mass, expected_mass);
+                    let feerate = fee.fee as f64 / fee.mass as f64;
+                    let message = err.to_string();
+                    assert!(message.contains(&format!("fee={} sompi, mass={expected_mass}, feerate={feerate} sompi/gram", fee.fee)));
+                    assert!(
+                        message.ends_with(&format!("output {outpoint} already spent by transaction {transaction_id} in the mempool"))
+                    );
                 }
                 Err(err) => {
-                    panic!("({priority:?}, {orphan:?}, {rbf_policy:?}) expected a mempool conflict with fee data, got {err:?}");
+                    panic!(
+                        "({priority:?}, {orphan:?}, {rbf_policy:?}) the error returned by the mempool should be RuleError::RejectDoubleSpendInMempool but is {err:?}"
+                    );
                 }
                 Ok(()) => {
                     panic!(

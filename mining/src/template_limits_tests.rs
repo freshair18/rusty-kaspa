@@ -252,38 +252,6 @@ fn template_limits_reject_gas_even_when_non_standard_transactions_are_allowed() 
     assert_eq!(consensus.validation_attempts(), 0, "gas limit rejection should happen before consensus in-context validation");
 }
 
-#[test]
-fn insufficient_rbf_feerate_reports_conflict() {
-    let params = test_params();
-    let consensus = MassPolicyTestConsensus::new(&params);
-    let mining_manager = mining_manager(&params);
-    let outpoint = outpoint(0);
-    let input_amount = 10 * SOMPI_PER_KASPA;
-    let existing = transaction_spending_outpoint(0, outpoint, 400, 10_000, input_amount, 0);
-    let replacement = transaction_spending_outpoint(1, outpoint, 400, 5_000, input_amount, 0);
-    insert_transaction(&mining_manager, &consensus, existing.clone(), RbfPolicy::Forbidden).unwrap();
-
-    for policy in [RbfPolicy::Forbidden, RbfPolicy::Mandatory] {
-        let Err(MiningManagerError::MempoolError(err)) = insert_transaction(&mining_manager, &consensus, replacement.clone(), policy)
-        else {
-            panic!("expected the conflicting transaction to be rejected under {policy:?}");
-        };
-        let RuleError::RejectMempoolConflictWithFee { conflict, feerate_too_low } = &err else {
-            panic!("unexpected rejection under {policy:?}: {err:?}");
-        };
-        assert_eq!(*feerate_too_low, policy == RbfPolicy::Mandatory);
-        assert_eq!(conflict.transaction_id, existing.id());
-        assert_eq!(conflict.outpoint, outpoint);
-        assert_eq!(conflict.fee, 10_000);
-        assert_eq!(conflict.mass, 400);
-        let message = err.to_string();
-        assert_eq!(message.starts_with(&TxRuleError::FeerateTooLow.to_string()), *feerate_too_low);
-        assert!(message.contains("fee=10000 sompi, mass=400, feerate=25 sompi/gram"));
-        assert!(message.ends_with(&format!("output {outpoint} already spent by transaction {} in the mempool", existing.id())));
-    }
-    assert_eq!(consensus.validation_attempts(), 2);
-}
-
 fn test_params() -> Params {
     let mut params = SIMNET_PARAMS.clone();
     params.block_mass_limits = BlockMassLimits::with_shared_limit(BLOCK_MASS_LIMIT);
