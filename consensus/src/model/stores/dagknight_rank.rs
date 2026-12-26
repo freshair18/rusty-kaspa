@@ -6,7 +6,7 @@ use kaspa_database::{
     registry::DatabaseStorePrefixes,
 };
 use kaspa_hashes::Hash;
-use parking_lot::RwLock;
+use parking_lot::Mutex;
 use rocksdb::{IterateBounds, WriteBatch};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -39,14 +39,9 @@ pub trait RankStoreReader: Send + Sync {
     fn get_rank(&self, block: Hash, conflict_genesis: Hash) -> Result<Option<KType>, StoreError>;
 }
 
-pub trait RankStore: RankStoreReader {
-    fn insert_rank(&self, block: Hash, conflict_genesis: Hash, rank: KType) -> Result<(), StoreError>;
-    fn prune_by_conflict_genesis(&self, batch: &mut WriteBatch, conflict_genesis: Hash) -> Result<u32, StoreError>;
-}
-
 #[derive(Clone, Default)]
 pub struct MemoryRankStore {
-    ranks: Arc<RwLock<HashMap<RankKey, KType>>>,
+    ranks: Arc<Mutex<HashMap<RankKey, KType>>>,
 }
 
 impl MemoryRankStore {
@@ -58,21 +53,7 @@ impl MemoryRankStore {
 impl RankStoreReader for MemoryRankStore {
     fn get_rank(&self, block: Hash, conflict_genesis: Hash) -> Result<Option<KType>, StoreError> {
         let key = RankKey::new(conflict_genesis, block);
-        Ok(self.ranks.read().get(&key).copied())
-    }
-}
-
-impl RankStore for MemoryRankStore {
-    fn insert_rank(&self, block: Hash, conflict_genesis: Hash, rank: KType) -> Result<(), StoreError> {
-        self.ranks.write().insert(RankKey::new(conflict_genesis, block), rank);
-        Ok(())
-    }
-
-    fn prune_by_conflict_genesis(&self, _batch: &mut WriteBatch, conflict_genesis: Hash) -> Result<u32, StoreError> {
-        let mut ranks = self.ranks.write();
-        let before = ranks.len();
-        ranks.retain(|key, _| !key.bytes.starts_with(&conflict_genesis.as_bytes()));
-        Ok((before - ranks.len()) as u32)
+        Ok(self.ranks.lock().get(&key).copied())
     }
 }
 
@@ -86,27 +67,14 @@ impl DbRankStore {
     pub fn new(db: Arc<DB>, cache_policy: CachePolicy) -> Self {
         Self { db: Arc::clone(&db), access: CachedDbAccess::new(db, cache_policy, DatabaseStorePrefixes::DagKnightRanks.into()) }
     }
-}
 
-impl RankStoreReader for DbRankStore {
-    fn get_rank(&self, block: Hash, conflict_genesis: Hash) -> Result<Option<KType>, StoreError> {
-        match self.access.read(RankKey::new(conflict_genesis, block)) {
-            Ok(rank) => Ok(Some(rank)),
-            Err(StoreError::KeyNotFound(_)) => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
-}
-
-impl RankStore for DbRankStore {
-    fn insert_rank(&self, block: Hash, conflict_genesis: Hash, rank: KType) -> Result<(), StoreError> {
-        let mut batch = WriteBatch::default();
-        self.access.write(BatchDbWriter::new(&mut batch), RankKey::new(conflict_genesis, block), rank)?;
-        self.db.write(batch)?;
-        Ok(())
+    /// Add a header's winning ranks to the batch that commits the header.
+    pub fn insert_ranks_batch(&self, batch: &mut WriteBatch, block: Hash, ranks: &[(Hash, KType)]) -> Result<(), StoreError> {
+        let mut entries = ranks.iter().map(|&(conflict_genesis, rank)| (RankKey::new(conflict_genesis, block), rank));
+        self.access.write_many(BatchDbWriter::new(batch), &mut entries)
     }
 
-    fn prune_by_conflict_genesis(&self, batch: &mut WriteBatch, conflict_genesis: Hash) -> Result<u32, StoreError> {
+    pub fn prune_by_conflict_genesis(&self, batch: &mut WriteBatch, conflict_genesis: Hash) -> Result<u32, StoreError> {
         // Build range prefix: DagKnightRanks_prefix || conflict_genesis
         // mimics equivalent code in `prune_by_conflict_genesis` of `DbUmcCascadeStore`
         let mut prefix: Vec<u8> = DatabaseStorePrefixes::DagKnightRanks.into();
@@ -132,5 +100,15 @@ impl RankStore for DbRankStore {
         }
         batch.delete_range(start, end);
         Ok(count)
+    }
+}
+
+impl RankStoreReader for DbRankStore {
+    fn get_rank(&self, block: Hash, conflict_genesis: Hash) -> Result<Option<KType>, StoreError> {
+        match self.access.read(RankKey::new(conflict_genesis, block)) {
+            Ok(rank) => Ok(Some(rank)),
+            Err(StoreError::KeyNotFound(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 }
