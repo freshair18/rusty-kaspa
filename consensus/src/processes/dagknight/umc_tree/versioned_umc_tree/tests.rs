@@ -580,7 +580,8 @@ fn empty_and_red_only_states_qualify() {
     let mut events = Vec::new();
     let mut b = begin_fresh(&store, 0, None);
     check_builder(&b, &oracle, &events);
-    assert!(b.apply_events(std::iter::empty(), 0, &oracle.probe()).accepted);
+    b.apply_events(std::iter::empty(), &oracle.probe());
+    assert!(b.qualifies(0));
     let empty = b.publish().unwrap();
     check_published(&store, 0, empty, &oracle, &events);
     assert_eq!(store.metadata(0, empty).unwrap().expect("empty metadata").root_version, None);
@@ -673,7 +674,7 @@ fn blue_hole_at_the_left_edge_of_the_shortcut_window() {
         let queries = RefCell::new(Vec::new());
         let probe = oracle.recording_probe(&queries);
         let mut b = begin_fresh(&store, k, None);
-        b.apply_events(events.iter().copied(), 0, &probe);
+        b.apply_events(events.iter().copied(), &probe);
         let anchor = b.publish().unwrap();
         let old_events = events.clone();
         let mut b = begin_fresh(&store, k, Some(anchor));
@@ -740,7 +741,7 @@ fn red_without_blue_ancestors_keeps_inherited_root() {
     let store = Store::new();
     let anchor = {
         let mut b = begin_fresh(&store, 0, None);
-        b.apply_events(events.iter().copied(), 0, &oracle.probe());
+        b.apply_events(events.iter().copied(), &oracle.probe());
         b.publish().unwrap()
     };
 
@@ -771,7 +772,7 @@ fn forks_get_different_leaves_at_same_coordinates() {
     let base = vec![event(0, true, 2), event(1, true, 3)];
     let anchor = {
         let mut b = begin_fresh(&store, 1, None);
-        b.apply_events(base.iter().copied(), 0, &oracle.probe());
+        b.apply_events(base.iter().copied(), &oracle.probe());
         b.publish().unwrap()
     };
     let mut left_events = base.clone();
@@ -876,10 +877,10 @@ fn apply_events_matches_individual_votes() {
     };
     let batch_version = {
         let mut b = begin_fresh(&store, 1, None);
-        let outcome = b.apply_events(run.iter().copied(), 0, &oracle.probe());
-        assert!(outcome.accepted);
+        b.apply_events(run.iter().copied(), &oracle.probe());
+        assert!(b.qualifies(0));
         assert_eq!(b.scores(), stepwise_scores);
-        assert_eq!(outcome.minimum, stepwise_minimum);
+        assert_eq!(b.minimum_score(), stepwise_minimum);
         for deficit in [0, 1, 7] {
             assert_eq!(b.qualifies(deficit), stepwise_minimum.is_none_or(|m| m >= -deficit), "deficit {deficit}");
         }

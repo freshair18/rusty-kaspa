@@ -14,7 +14,7 @@ use crate::{
     },
     processes::{
         dagknight::{
-            umc_tree::{AncestryProbe, Arrival, CachedUmcTreeStore, TreeVersionIds, UmcTreeStoreReader, VoteOutcome},
+            umc_tree::{AncestryProbe, Arrival, CachedUmcTreeStore, SegmentTree, TreeVersionIds, UmcTreeStoreReader, meets_deficit},
             umc_voting::{SignedWork, UmcVoter, UmcVotingContext, VoteResult, foreign_reds, merged_blues},
         },
         difficulty::calc_work,
@@ -61,7 +61,9 @@ impl<O: HeaderStoreReader, R: ReachabilityStoreReader + Clone> UmcVoter for Tree
         // VersionMap reserves u64::MAX as its unloaded sentinel. Only this tree's in-memory records use it.
         let mut tree = self.store.open_tree(ctx.k, TreeVersionIds { inherited_version: Some(anchor), output_version: u64::MAX });
         let voting_blocks = events.len() as u64;
-        let VoteOutcome { accepted, minimum } = tree.apply_events(events, self.deficit, &is_ancestor);
+        tree.apply_events(events, &is_ancestor);
+        let minimum = tree.minimum_score();
+        let accepted = meets_deficit(minimum, self.deficit);
         let root_minimum = minimum.unwrap_or_else(SignedWork::zero);
 
         debug!(

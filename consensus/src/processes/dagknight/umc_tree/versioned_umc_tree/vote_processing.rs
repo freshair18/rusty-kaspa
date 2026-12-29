@@ -16,33 +16,12 @@ pub struct Arrival<T, S> {
     pub work: S,
 }
 
-/// Result of applying a run of arrivals: whether the final state passes the
-/// UMC test at the applied `deficit`, and the root minimum the test rests on.
-pub struct VoteOutcome<S> {
-    /// Whether the state after the run passes the UMC test at `deficit`.
-    pub accepted: bool,
-    /// Root minimum of the state after the run, or `None` when it has no leaves.
-    pub minimum: Option<S>,
-}
-
 impl<'a, T: Clone, S: Score, St: UmcTreeStore<T, S> + ?Sized> UmcTree<'a, T, S, St> {
-    /// Apply a run of arrivals in order and return the final state's
-    /// [`VoteOutcome`]: its qualification at `deficit` and the root minimum
-    /// the test rests on.
-    ///
-    /// The run must be topologically ordered: each block already queryable
-    /// through `is_ancestor` when it is applied.
-    pub fn apply_events(
-        &mut self,
-        events: impl IntoIterator<Item = Arrival<T, S>>,
-        deficit: S,
-        is_ancestor: &impl Fn(AncestryProbe<'_, T>) -> bool,
-    ) -> VoteOutcome<S> {
+    /// Apply arrivals in topological order. Each block must already be queryable through `is_ancestor`.
+    pub fn apply_events(&mut self, events: impl IntoIterator<Item = Arrival<T, S>>, is_ancestor: &impl Fn(AncestryProbe<'_, T>) -> bool) {
         for arrival in events {
             self.apply_vote(arrival, is_ancestor);
         }
-        let minimum = self.minimum_score();
-        VoteOutcome { accepted: Self::meets_deficit(minimum, deficit), minimum }
     }
 
     /// Apply one supplied arrival: a blue arrival adds its work to every existing
@@ -73,11 +52,6 @@ impl<'a, T: Clone, S: Score, St: UmcTreeStore<T, S> + ?Sized> UmcTree<'a, T, S, 
     /// Whether the working state passes the UMC test at `deficit`: the root
     /// minimum is at least `-deficit`; a tree with no leaves qualifies vacuously.
     pub fn qualifies(&self, deficit: S) -> bool {
-        Self::meets_deficit(self.minimum_score(), deficit)
-    }
-
-    /// The UMC test at `deficit` over an already-read root minimum.
-    fn meets_deficit(minimum: Option<S>, deficit: S) -> bool {
-        minimum.is_none_or(|m| m >= -deficit)
+        super::super::meets_deficit(self.minimum_score(), deficit)
     }
 }

@@ -21,7 +21,7 @@ use super::segment_tree_interface::SegmentTree;
 mod versioning;
 mod vote_processing;
 pub use versioning::TreeVersionIds;
-pub use vote_processing::{Arrival, VoteOutcome};
+pub use vote_processing::Arrival;
 
 /// One mutable working tree over any `UmcTreeStore`: copies records on first
 /// edit, buffers them, and publishes them as one immutable version.

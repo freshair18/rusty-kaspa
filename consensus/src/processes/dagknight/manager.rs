@@ -12,7 +12,6 @@ use kaspa_consensus_core::{
 };
 use kaspa_database::prelude::StoreError;
 use kaspa_hashes::Hash;
-use num_traits::Zero;
 use rocksdb::WriteBatch;
 
 use crate::{
@@ -183,7 +182,7 @@ impl<
         let inherited_version = tree.registered_version_id(&self.get_key(coloring.selected_anchor)).expect("anchor resolution failed");
         let is_ancestor = |probe: AncestryProbe<'_, Hash>| self.reachability_service.is_dag_ancestor_of(*probe.leaf, *probe.block);
         let mut umc_tree = UmcTree::open(tree, self.k, TreeVersionIds { inherited_version, output_version: version });
-        umc_tree.apply_events(self.state_arrivals(pov_hash, coloring), SignedWork::zero(), &is_ancestor);
+        umc_tree.apply_events(self.state_arrivals(pov_hash, coloring), &is_ancestor);
         umc_tree.into_published_version()
     }
 

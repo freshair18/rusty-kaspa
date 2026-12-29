@@ -56,7 +56,8 @@ fn tree_vote_matches_a_from_scratch_replay_of_the_zone_events() {
     let probe = fixture.ancestry_probe();
     let output_version = store.force_allocate_version_id().unwrap();
     let mut builder = store.open_tree(fixture.k, TreeVersionIds { inherited_version: None, output_version });
-    assert!(builder.apply_events(fixture.zone_events(), deficit, &probe).accepted, "the replayed zone qualifies at the deficit");
+    builder.apply_events(fixture.zone_events(), &probe);
+    assert!(builder.qualifies(deficit), "the replayed zone qualifies at the deficit");
     let minimum = builder.minimum_score().expect("the replayed zone has leaves");
     assert_eq!(minimum, SignedWork::zero(), "hand-derived: the tip leaf sits at zero and no leaf below it");
 

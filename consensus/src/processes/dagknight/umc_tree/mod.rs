@@ -27,4 +27,9 @@ pub use storage::TestMemoryUmcTreeStore;
 pub use storage::{CachedUmcTreeStore, DbUmcTreeStore, NodeKey, TreeCacheCapacities, VersionKey};
 pub use storage::{PublishedVersion, UmcTreeStore, UmcTreeStoreReader};
 pub use storage::{ScoreWire, SignedWorkWire, ValueWire};
-pub use versioned_umc_tree::{AncestryProbe, Arrival, TreeVersionIds, UmcTree, VoteOutcome};
+pub use versioned_umc_tree::{AncestryProbe, Arrival, TreeVersionIds, UmcTree};
+
+/// An empty tree qualifies. Otherwise every blue score must be at least `-deficit`.
+pub(super) fn meets_deficit<S: Score>(minimum: Option<S>, deficit: S) -> bool {
+    minimum.is_none_or(|m| m >= -deficit)
+}

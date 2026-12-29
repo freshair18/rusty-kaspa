@@ -72,7 +72,7 @@ pub trait UmcTreeStoreReader<T: Clone, S: Score> {
     /// minimum is at least `-deficit`; a state with no leaves qualifies vacuously.
     /// An unknown version is a `DataInconsistency` error, never a vacuous pass.
     fn qualifies(&self, k: KType, version: u64, deficit: S) -> StoreResult<bool> {
-        Ok(self.minimum_score(k, version)?.is_none_or(|m| m >= -deficit))
+        Ok(super::super::meets_deficit(self.minimum_score(k, version)?, deficit))
     }
 }
 
