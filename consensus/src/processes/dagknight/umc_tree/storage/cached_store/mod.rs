@@ -1,18 +1,13 @@
-//! Cached access to committed UMC trees and saved votes.
+//! Cached access to committed UMC trees.
 //!
 //! Node and version metadata reads use the cache first, then the database.
 //! A version enters the cache only after its database batch commits.
-//!
-//! Saved votes commit the tree version, its ID marker, and the vote index in
-//! one batch. Pruning stages deletions in the caller's batch. The caller
-//! invalidates cached versions after that batch commits.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use kaspa_consensus_core::KType;
 use kaspa_database::prelude::{DB, StoreResult, VersionMap};
-use kaspa_hashes::Hash;
 use parking_lot::Mutex;
 use rocksdb::WriteBatch;
 
@@ -22,7 +17,6 @@ use super::db_store::DbUmcTreeStore;
 use super::keys::{NodeKey, VersionKey};
 use super::store_api::{PublishedVersion, UmcTreeStore, UmcTreeStoreReader};
 use super::tree_encoding::{ScoreWire, ValueWire};
-use super::umc_votes::{LatestVoteKey, UmcVoteState, UmcVoteStore};
 use super::version_cache::VersionCache;
 use crate::model::stores::conflict_zone_coloring::{ConflictZoneColoringKey, PrunedRegistration};
 
@@ -46,8 +40,6 @@ pub struct CachedUmcTreeStore<T, S> {
     db: DbUmcTreeStore<T, S>,
     /// Both bounded caches under one lock.
     caches: Mutex<Caches<T, S>>,
-    /// The side rows and the existence keys of saved vote states.
-    umc_votes: UmcVoteStore,
 }
 
 /// The facade's node-record and version-metadata caches, locked together.
@@ -63,12 +55,11 @@ impl<T: Clone + ValueWire, S: Score + ScoreWire> CachedUmcTreeStore<T, S> {
     /// reading registrations from `version_map`.
     pub fn new(db: Arc<DB>, version_map: VersionMap<ConflictZoneColoringKey>, capacities: TreeCacheCapacities) -> Self {
         Self {
-            db: DbUmcTreeStore::new(db.clone(), version_map),
+            db: DbUmcTreeStore::new(db, version_map),
             caches: Mutex::new(Caches {
                 nodes: VersionCache::new(capacities.nodes),
                 versions: VersionCache::new(capacities.metadata),
             }),
-            umc_votes: UmcVoteStore::new(db),
         }
     }
 
@@ -77,53 +68,6 @@ impl<T: Clone + ValueWire, S: Score + ScoreWire> CachedUmcTreeStore<T, S> {
     /// Panics if the inherited version is missing from partition `k`.
     pub fn open_tree(&self, k: KType, versions: TreeVersionIds) -> UmcTree<'_, T, S, Self> {
         UmcTree::open(self, k, versions)
-    }
-
-    /// Reserve the next id off the shared image, in memory only. The id
-    /// becomes durable with the batch that publishes under it
-    /// ([`Self::commit_vote`]); a reserved id nothing publishes under
-    /// is handed out again after a restart.
-    pub fn reserve_id(&self) -> StoreResult<u64> {
-        self.db.reserve_id()
-    }
-
-    /// The side's latest saved vote state, or `None` when it has none.
-    pub fn latest_vote(&self, key: &LatestVoteKey) -> StoreResult<Option<UmcVoteState<S>>> {
-        self.umc_votes.get(key)
-    }
-
-    /// Commit `version` as the latest vote state for `key` in one
-    /// batch with everything that makes it findable again: the id's marker, the
-    /// side's row and the state's existence key. The id must come from
-    /// [`Self::reserve_id`]. A failed batch exposes nothing, and a read that
-    /// misses the caches before the cache is filled is answered by the database.
-    pub fn commit_vote(
-        &self,
-        k: KType,
-        published: PublishedVersion<T, S>,
-        key: &LatestVoteKey,
-        entry: &UmcVoteState<S>,
-    ) -> StoreResult<u64> {
-        let mut batch = WriteBatch::default();
-        self.db.stage_id_marker_write(&mut batch, published.version)?;
-        self.db.stage_version_write(&mut batch, k, &published)?;
-        self.umc_votes.write_into(&mut batch, key, entry)?;
-        self.db.write(batch)?;
-        self.cache_committed_version(k, &published);
-        Ok(published.version)
-    }
-
-    /// Stage deletion of the zone's vote states, ID markers, and vote index.
-    /// Returns the removed states as `(k, version)` pairs.
-    /// Nothing becomes visible until the caller's batch commits; pass the
-    /// result to [`Self::forget_versions`] afterwards.
-    pub fn stage_vote_deletes(&self, batch: &mut WriteBatch, root: Hash) -> StoreResult<Vec<(KType, u64)>> {
-        let states = self.umc_votes.prune_rooted_into(batch, root)?;
-        for &(k, version) in &states {
-            self.db.stage_version_delete(batch, k, version)?;
-            self.db.stage_id_marker_delete(batch, version)?;
-        }
-        Ok(states)
     }
 
     /// Stage deletion of node records and metadata for the pruned registrations. Records are deleted outright, not reference-counted: prune

@@ -513,7 +513,7 @@ impl PruningProcessor {
                 // this is just a NOOP
                 let dk_pruned = self.dagknight_stores.prune_rooted_into(&mut batch, current).unwrap();
                 if !dk_pruned.is_empty() {
-                    trace!("[PRUNE::DK] Root: {} | registrations: {}", current, dk_pruned.registrations.len());
+                    trace!("[PRUNE::DK] Root: {} | registrations: {}", current, dk_pruned.len());
                 }
 
                 if let Some(&affiliated_proof_level) = keep_relations.get(&current) {

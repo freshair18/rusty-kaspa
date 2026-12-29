@@ -5,7 +5,7 @@ use kaspa_consensus_core::{
     blockhash::{BlockHashes, ORIGIN},
 };
 use kaspa_database::create_temp_db;
-use kaspa_database::prelude::{ConnBuilder, DB, VersionMap, VersionNamespaces};
+use kaspa_database::prelude::{ConnBuilder, VersionMap, VersionNamespaces};
 use kaspa_database::utils::DbLifetime;
 use kaspa_hashes::Hash;
 use parking_lot::RwLock;
@@ -96,12 +96,8 @@ struct VirtualCd {
 /// selected anchors, header blue works, and the zone coloring) is loaded from
 /// `dag_knight_umc_fixture.json`; it is the whitepaper DAG's final conflict (tips
 /// `[11, 17]`, conflict genesis `1`, subgroup `[11]`, `k = 0`), where `8` is the one gray.
-/// See `expected_score()` for the protocol-independent oracle of the expected score.
 pub struct Fixture {
     pub reachability: MTReachabilityService<MemoryReachabilityStore>,
-    /// The stores behind the services, for tests that add blocks.
-    pub reachability_store: Arc<RwLock<MemoryReachabilityStore>>,
-    pub relations_store: Arc<RwLock<MemoryRelationsStore>>,
     pub headers: Arc<MemoryHeaderStore>,
     pub reader: MemoryColoringReader,
     pub virtual_cd: Arc<ColoringData>,
@@ -160,13 +156,8 @@ impl Fixture {
             data.virtual_cd.blue_score,
         ));
 
-        let reachability_store = Arc::new(RwLock::new(reachability));
-        let reachability = MTReachabilityService::new(reachability_store.clone());
-        let relations_store = Arc::new(RwLock::new(relations));
         Self {
-            reachability,
-            reachability_store,
-            relations_store,
+            reachability: MTReachabilityService::new(Arc::new(RwLock::new(reachability))),
             headers,
             reader,
             virtual_cd,
@@ -184,59 +175,6 @@ impl Fixture {
             k: self.k,
             coloring_reader: &self.reader,
         }
-    }
-
-    /// Expected `root_minimum`, hand-calculated from the zone (loaded from
-    /// `umc_fixture.json`) as a protocol-independent oracle (the voters must agree
-    /// with this without being able to read it):
-    ///
-    ///   root_minimum = Σ_blue vote(B) + deficit − Σ_red work(R)
-    ///
-    /// Voting blues: 11, 10, 9, 7, 6, 5, 4, 3, 2 + CG(1);
-    /// Voting reds: 12..17
-    /// Gray = 8 (does not vote)
-    ///
-    ///   vote(11) = +w  future blues {},                        0 − 0 = 0 ≥ 0
-    ///   vote(10) = +w  future blues {11} = +1w,                1w ≥ 0
-    ///   vote(9)  = +w  future blues {10, 11} = +2w,            2w ≥ 0
-    ///   vote(7)  = +w  future blues {9, 10, 11} = +3w,         3w ≥ 0
-    ///   vote(6)  = +w  future blues {7, 9, 10, 11} = +4w, reds {17} = 1w,  4w − 1w ≥ 0
-    ///   vote(5)  = +w  future blues +5w, reds {17} = 1w,       5w − 1w ≥ 0
-    ///   vote(4)  = +w  future blues +6w, reds {17} = 1w,       6w − 1w ≥ 0
-    ///   vote(3)  = +w  future blues +7w, reds {17} = 1w,       7w − 1w ≥ 0
-    ///   vote(2)  = +w  future blues +8w, reds {17} = 1w,       8w − 1w ≥ 0
-    ///   vote(1)  = +w  future blues +9w, reds {12..17} = 6w,   9w − 6w ≥ 0
-    ///
-    /// (Gray red 8 never votes although it is a red in the futures of 2 (the NCA); the NCA
-    /// filter removes it. Reds come from blocks extending NCA=12
-    ///
-    /// root_minimum = (10 × +w) + 0 − 6w = 4w
-    pub fn expected_score(&self) -> SignedWork {
-        let w = calc_work(0x207fffff);
-        SignedWork::from(w * 4u64)
-    }
-
-    /// Add `block` with `parents` and `selected_parent`, with a header of
-    /// the uniform bits: a genuinely new arrival for a test that grows the
-    /// virtual mergeset.
-    pub fn add_block(&self, block: Hash, parents: &[Hash], selected_parent: Hash) {
-        let mut reachability = self.reachability_store.write();
-        let mut relations = self.relations_store.write();
-        DagBuilder::new(&mut *reachability, &mut *relations)
-            .add_block_with_selected_parent(DagBlock::new(block, parents.to_vec()), selected_parent);
-        insert_header(&self.headers, block, parents.to_vec(), calc_work(0x207fffff));
-    }
-
-    /// Add `block` as a chain child of `parent`: the one-parent case of
-    /// [`Self::add_block`].
-    pub fn add_child(&self, block: Hash, parent: Hash) {
-        self.add_block(block, &[parent], parent);
-    }
-
-    /// The subgroup's next chain ancestor above the conflict genesis: the
-    /// branch root in the latest vote key.
-    pub fn nca(&self) -> Hash {
-        self.reachability.get_next_chain_ancestor(self.subgroup[0], self.conflict_genesis)
     }
 
     /// DAG ancestry through the fixture's reachability: the closure the state builds
@@ -299,7 +237,7 @@ impl Fixture {
     pub fn tree_rig(&self) -> TreeRig {
         let (lifetime, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
         let versions = VersionMap::new(db.clone(), VersionNamespaces::CONFLICT_ZONES, 16);
-        let tree_store = Arc::new(CachedUmcTreeStore::new(db.clone(), versions, TreeCacheCapacities::PRODUCTION));
+        let tree_store = Arc::new(CachedUmcTreeStore::new(db, versions, TreeCacheCapacities::PRODUCTION));
         let chain = self.chain();
         let mut state_ids: HashMap<Hash, u64> = HashMap::new();
         for &block in &chain {
@@ -312,22 +250,13 @@ impl Fixture {
             builder.publish().unwrap();
             state_ids.insert(block, id);
         }
-        TreeRig { tree_store, state_ids, chain, db, _lifetime: lifetime }
+        TreeRig { tree_store, _lifetime: lifetime }
     }
 }
 
-/// The DB-backed state image the tree votes run over: the facade, the published
-/// state id of every chain block, and the chain the states were built along.
 pub struct TreeRig {
     /// The facade the votes run over.
     pub tree_store: Arc<CachedUmcTreeStore<Hash, SignedWork>>,
-    /// Published state id of every chain block, conflict genesis included.
-    pub state_ids: HashMap<Hash, u64>,
-    /// The selected-parent chain from the conflict genesis to the virtual selected
-    /// parent, bottom-up.
-    pub chain: Vec<Hash>,
-    /// The rig's database, for checks that read around the facade.
-    pub db: Arc<DB>,
     /// Keeps the database alive; declared last so it drops after the stores.
     _lifetime: DbLifetime,
 }

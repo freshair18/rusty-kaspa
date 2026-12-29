@@ -3052,7 +3052,7 @@ mod tests {
         let dk = DagKnightStores::new(stores.coloring_store.clone(), stores.tree_store.clone());
         let mut batch = rocksdb::WriteBatch::default();
         let pruned = dk.prune_rooted_into(&mut batch, zone.g).unwrap();
-        assert_eq!(pruned.registrations.len(), 6, "every registration of the zone's root is pruned");
+        assert_eq!(pruned.len(), 6, "every registration of the zone's root is pruned");
         stores.db.write(batch).unwrap();
         dk.forget(&pruned);
 

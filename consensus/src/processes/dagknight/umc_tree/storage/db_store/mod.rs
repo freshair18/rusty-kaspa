@@ -51,23 +51,6 @@ impl<T, S> DbUmcTreeStore<T, S> {
         }
     }
 
-    /// Reserve the next id off the shared image, in memory only: nothing is durable
-    /// until a batch carrying the id commits.
-    pub(crate) fn reserve_id(&self) -> StoreResult<u64> {
-        self.version_map.reserve()
-    }
-
-    /// Put the marker of `version` into `batch`: the batch that carries it
-    /// makes the id durable.
-    pub(crate) fn stage_id_marker_write(&self, batch: &mut WriteBatch, version: u64) -> StoreResult<()> {
-        self.version_map.stage_id_marker_write(&mut BatchDbWriter::new(batch), version)
-    }
-
-    /// Delete the marker of `version` into `batch`; an already-absent marker is a no-op.
-    pub(crate) fn stage_id_marker_delete(&self, batch: &mut WriteBatch, version: u64) -> StoreResult<()> {
-        self.version_map.stage_id_marker_delete(&mut BatchDbWriter::new(batch), version)
-    }
-
     /// Commit `batch`, whoever built it.
     pub(crate) fn write(&self, batch: WriteBatch) -> StoreResult<()> {
         self.db.write(batch).map_err(StoreError::DbError)

@@ -24,7 +24,7 @@ pub use records::{LeafScore, NodeCoordinate, NodeRecord, NodeRef, Score, Version
 pub use segment_tree_interface::SegmentTree;
 #[cfg(test)]
 pub use storage::TestMemoryUmcTreeStore;
-pub use storage::{CachedUmcTreeStore, DbUmcTreeStore, LatestVoteKey, NodeKey, TreeCacheCapacities, UmcVoteState, VersionKey};
+pub use storage::{CachedUmcTreeStore, DbUmcTreeStore, NodeKey, TreeCacheCapacities, VersionKey};
 pub use storage::{PublishedVersion, UmcTreeStore, UmcTreeStoreReader};
 pub use storage::{ScoreWire, SignedWorkWire, ValueWire};
 pub use versioned_umc_tree::{AncestryProbe, Arrival, TreeVersionIds, UmcTree, VoteOutcome};

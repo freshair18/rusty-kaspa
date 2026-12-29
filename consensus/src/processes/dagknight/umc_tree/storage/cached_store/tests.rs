@@ -674,13 +674,6 @@ fn forget_versions_clears_the_caches() {
     assert!(stores.metadata(0, v1).unwrap().is_some(), "the survivor's metadata answers");
 }
 
-/// `prefix` followed by `suffix`.
-fn prefixed(prefix: u8, suffix: &[u8]) -> Vec<u8> {
-    let mut key = vec![prefix];
-    key.extend_from_slice(suffix);
-    key
-}
-
 /// Number of raw database keys starting with `prefix`.
 fn count_prefixed(db: &Arc<DB>, prefix: &[u8]) -> usize {
     let mut iter = db.raw_iterator();
@@ -835,91 +828,4 @@ fn pruned_conflict_reclaims_every_namespace() {
     assert_eq!(b.publish().unwrap(), fresh);
     assert_eq!(tree.scores(k, fresh).unwrap(), leaf_scores(&[(21, 0), (22, 0)]));
     assert_eq!(tree.minimum_score(k, fresh).unwrap(), Some(0));
-}
-
-/// A reserved id is durable only with its vote publication: a map opened
-/// over the database hands the id out again until the publish commits, and
-/// moves past it once the state, its marker, the side row and the existence
-/// key have committed together.
-#[test]
-fn a_reserved_id_becomes_durable_when_the_vote_is_published() {
-    let (_lt, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
-    let stores = facade(db.clone(), 100, 100, 0);
-    let root = Hash::from_u64_word(11);
-    let key = LatestVoteKey::new(root, 0, Hash::from_u64_word(22));
-    let fresh_map = || VersionMap::<ConflictZoneColoringKey>::new(db.clone(), VersionNamespaces::CONFLICT_ZONES, 0);
-    let index = prefixed(u8::from(DatabaseStorePrefixes::DagKnightUmcVoteVersions), root.as_slice());
-    let marker = |id: u64| prefixed(u8::from(DatabaseStorePrefixes::DagKnightConflictZoneCounter), &id.to_be_bytes());
-
-    let id = stores.reserve_id().unwrap();
-    assert_eq!(fresh_map().reserve().unwrap(), id, "a reserved id is not durable yet");
-    assert_eq!(db.get(marker(id)).unwrap(), None, "no marker before the publish");
-    assert_eq!(count_prefixed(&db, &index), 0, "no existence key before the publish");
-
-    stores.commit_vote(0, leaf_state(id, 3), &key, &UmcVoteState { id, selected_anchor: Hash::from_u64_word(33), events: vec![] }).unwrap();
-
-    assert!(db.get(marker(id)).unwrap().is_some(), "the marker committed with the publish");
-    assert_eq!(count_prefixed(&db, &index), 1, "the existence key committed with the publish");
-    assert!(stores.latest_vote(&key).unwrap().is_some(), "the side row committed with the publish");
-    assert_eq!(stores.scores(0, id).unwrap(), leaf_scores(&[(3, 0)]), "the state committed with the publish");
-    assert_eq!(fresh_map().reserve().unwrap(), id + 1, "the id is durable now");
-}
-
-/// A vote state has no registration, so it is reclaimed by its
-/// existence key: the zone prune returns every vote state under the
-/// root, head and superseded states alike, and deletes their records,
-/// metadata and markers with the side rows.
-#[test]
-fn vote_states_are_pruned_with_the_zone() {
-    let (_lt, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
-    let stores = facade(db.clone(), 100, 100, 0);
-    let root = Hash::from_u64_word(11);
-    let key = LatestVoteKey::new(root, 0, Hash::from_u64_word(22));
-    let row = prefixed(u8::from(DatabaseStorePrefixes::DagKnightUmcVotes), key.as_ref());
-    let index = prefixed(u8::from(DatabaseStorePrefixes::DagKnightUmcVoteVersions), root.as_slice());
-    let marker = |id: u64| prefixed(u8::from(DatabaseStorePrefixes::DagKnightConflictZoneCounter), &id.to_be_bytes());
-
-    // Two runs for the side: the second replaces the first.
-    let mut heads = Vec::new();
-    for (value, selected_anchor) in [(3u64, 33u64), (4, 44)] {
-        let id = stores.reserve_id().unwrap();
-        stores
-            .commit_vote(
-                0,
-                leaf_state(id, value),
-                &key,
-                &UmcVoteState { id, selected_anchor: Hash::from_u64_word(selected_anchor), events: vec![] },
-            )
-            .unwrap();
-        heads.push(id);
-    }
-    assert_eq!(stores.latest_vote(&key).unwrap().unwrap().id, heads[1], "the second run replaced the side's row");
-    // A vote state of another zone stays out of the prune.
-    let other = LatestVoteKey::new(Hash::from_u64_word(99), 0, Hash::from_u64_word(22));
-    let other_id = stores.reserve_id().unwrap();
-    stores.commit_vote(0, leaf_state(other_id, 9), &other, &UmcVoteState { id: other_id, selected_anchor: root, events: vec![] }).unwrap();
-    assert_eq!(count_prefixed(&db, &index), 2, "one existence key per vote state of the zone");
-
-    let mut batch = WriteBatch::default();
-    let mut pruned = stores.stage_vote_deletes(&mut batch, root).unwrap();
-    assert_eq!(count_prefixed(&db, &index), 2, "nothing is deleted before the batch commits");
-    db.write(batch).unwrap();
-    stores.forget_versions(pruned.iter().map(|(_, id)| *id));
-
-    pruned.sort_unstable();
-    assert_eq!(pruned, vec![(0, heads[0]), (0, heads[1])], "the prune returns the superseded state and the head alike");
-    assert_eq!(count_prefixed(&db, &index), 0, "the zone's existence keys are gone");
-    assert_eq!(db.get(row).unwrap(), None, "the side row is gone");
-    for id in heads {
-        assert!(db.get(marker(id)).unwrap().is_none(), "marker of state {id} is gone");
-        assert!(stores.metadata(0, id).unwrap().is_none(), "state {id} is gone");
-        assert!(
-            matches!(stores.scores(0, id).unwrap_err(), StoreError::DataInconsistency(ref message) if message.contains("unknown umc version")),
-            "state {id} reads as never published"
-        );
-    }
-    assert!(stores.latest_vote(&key).unwrap().is_none(), "the side has no vote state");
-    // The other zone's state stands.
-    assert!(stores.metadata(0, other_id).unwrap().is_some(), "another zone's vote state stands");
-    assert!(stores.latest_vote(&other).unwrap().is_some());
 }

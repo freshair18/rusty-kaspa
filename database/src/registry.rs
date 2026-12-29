@@ -102,11 +102,7 @@ pub enum DatabaseStorePrefixes {
     // Conflict-zone version-id markers: `prefix(1) | id (u64 BE)`, one empty-valued key per id whose batch committed
     DagKnightConflictZoneCounter = 86,
 
-    // ---- DagKnight UMC vote states ----
-    // One row per conflict-zone side: `prefix(1) | root_hash | k (2 BE) | nca_hash`, to the side's latest vote state
-    DagKnightUmcVotes = 87,
-    // One empty-valued key per vote state: `prefix(1) | root_hash | k (2 BE) | version (8 BE)`
-    DagKnightUmcVoteVersions = 88,
+    // 87 and 88 were used for saved UMC votes. Do not reuse them.
 
     // ---- Separator ----
     /// Reserved as a separator
