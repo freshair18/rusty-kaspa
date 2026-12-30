@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use kaspa_consensus_core::KType;
 use kaspa_database::create_temp_db;
-use kaspa_database::prelude::{CachePolicy, ConnBuilder, StoreResult, VersionMap, VersionNamespaces};
+use kaspa_database::prelude::{CachePolicy, ConnBuilder, VersionMap, VersionNamespaces};
 use kaspa_database::utils::DbLifetime;
 use kaspa_hashes::Hash;
 
-use super::{DbUmcTreeStore, SegmentTree, TreeVersionIds, UmcTree, UmcTreeStore};
+use super::DbUmcTreeStore;
 use crate::model::stores::conflict_zone_coloring::{ConflictZoneColoringKey, DbConflictZoneColoringStore};
 use crate::processes::dagknight::umc_voting::SignedWork;
 
@@ -25,16 +25,6 @@ pub(crate) struct AnchorInput {
 /// Committed anchor key of block `pov` in the zone rooted at `root` at `k`.
 pub(crate) fn anchor_key(input: AnchorInput) -> ConflictZoneColoringKey {
     ConflictZoneColoringKey::new(Hash::from_u64_word(input.root), Hash::from_u64_word(input.pov), input.k, false)
-}
-
-/// Publish, from scratch in partition `k`, the one-leaf state a builder
-/// writes for a tree's first leaf (of value `0`) under `anchor`: register
-/// the key and publish at its id; returns that id.
-pub(crate) fn register<St: UmcTreeStore<u64, i64>>(store: &St, k: KType, anchor: ConflictZoneColoringKey) -> StoreResult<u64> {
-    let output_version = store.register_version(anchor)?;
-    let mut builder = UmcTree::open(store, k, TreeVersionIds { inherited_version: None, output_version });
-    builder.append_leaf(0);
-    builder.publish()
 }
 
 /// A UMC tree store over its own temporary database and version map.

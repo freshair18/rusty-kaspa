@@ -338,12 +338,6 @@ impl<'a, T: Clone, S: Score, St: UmcTreeStore<T, S> + ?Sized> UmcTree<'a, T, S, 
 
 #[cfg(test)]
 impl<'a, T: Clone, S: Score, St: UmcTreeStore<T, S> + ?Sized> UmcTree<'a, T, S, St> {
-    /// Version id under which this builder's records will be published.
-    /// Test scaffolding: callers chose the id before opening the builder.
-    pub fn version(&self) -> u64 {
-        self.version
-    }
-
     /// Number of leaves appended so far, inherited ones included.
     /// Test scaffolding: production reads the blue count from a published state's metadata.
     pub fn blue_count(&self) -> u64 {

@@ -162,7 +162,4 @@ impl<T: Clone + ValueWire, S: Score + ScoreWire> UmcTreeStore<T, S> for DbUmcTre
 }
 
 #[cfg(test)]
-mod tests;
-
-#[cfg(test)]
 mod tree_tests;

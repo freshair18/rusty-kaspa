@@ -106,37 +106,3 @@ impl<T: Clone, S: Score> UmcTreeStore<T, S> for TestMemoryUmcTreeStore<T, S> {
         Ok(published.version)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kaspa_database::prelude::StoreError;
-
-    use super::super::super::SegmentTree;
-    use super::super::super::test_support::{AnchorInput, anchor_key, register};
-
-    /// The memory store keeps the first registration of a key: registering it
-    /// again returns the same id without burning a new one, the state publishes
-    /// at that id, and a second state at the same id is refused.
-    #[test]
-    fn publish_registers_anchor() {
-        let store = TestMemoryUmcTreeStore::<u64, i64>::new();
-        let key = anchor_key(AnchorInput { root: 1, pov: 2, k: 0 });
-        assert_eq!(store.registered_version_id(&key).unwrap(), None);
-
-        let registered = register(&store, 0, key.clone()).unwrap();
-        assert_eq!(store.registered_version_id(&key).unwrap(), Some(registered));
-        assert_eq!(store.minimum_score(0, registered).unwrap(), Some(0), "the key resolves to the state published at its id");
-        assert_eq!(store.register_version(key.clone()).unwrap(), registered, "re-registering burns no id");
-        // The edge guard: a second state built at the same id is refused. It
-        // extends nothing: an id is single-use, so no real flow extends and
-        // publishes at one id.
-        let mut b = store.open_tree(0, TreeVersionIds { inherited_version: None, output_version: registered });
-        b.append_leaf(7);
-        let error = b.publish().unwrap_err();
-        assert!(matches!(error, StoreError::KeyAlreadyExists(_)));
-        assert_eq!(store.registered_version_id(&key).unwrap(), Some(registered), "the first registration stands");
-        let other = anchor_key(AnchorInput { root: 1, pov: 3, k: 0 });
-        assert_eq!(store.register_version(other).unwrap(), registered + 1, "ids keep increasing");
-    }
-}

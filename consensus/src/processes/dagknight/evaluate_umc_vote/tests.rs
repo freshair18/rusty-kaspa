@@ -21,26 +21,6 @@ use crate::processes::dagknight::umc_tree::{
 use crate::processes::difficulty::calc_work;
 use crate::processes::reachability::tests::{DagBlock, DagBuilder};
 
-/// The fixture zone (k = 0, deficit zero) is accepted from the tip's
-/// published state: only the virtual mergeset's reds are applied, the tip
-/// itself being a leaf of that state already.
-#[test]
-fn tree_vote_accepts_the_fixture_zone_from_the_tip_state() {
-    let fixture = Fixture::new();
-    let rig = fixture.tree_rig();
-    let voter = TreeUmcVoter::new(
-        fixture.headers.clone(),
-        fixture.reachability.clone(),
-        rig.tree_store.clone(),
-        umc_deficit_work(fixture.k, fixture.conflict_genesis, &fixture.headers),
-    );
-    let result = voter.vote(&fixture.context());
-
-    assert!(result.accepted, "the fixture zone qualifies at the k=0 deficit of zero");
-    assert_eq!(result.voting_blocks, 6, "the virtual mergeset only: reds 12..17 vote");
-    assert_eq!(result.root_minimum, SignedWork::zero(), "the tip leaf sits at zero and no leaf is below it");
-}
-
 /// The vote equals a from-scratch replay of the same events over an exact
 /// memory store: the resumed tip state plus the virtual mergeset lands on
 /// the tree the full replay lands on, in root minimum and qualification.
@@ -51,6 +31,7 @@ fn tree_vote_matches_a_from_scratch_replay_of_the_zone_events() {
     let deficit = umc_deficit_work(fixture.k, fixture.conflict_genesis, &fixture.headers);
     let voter = TreeUmcVoter::new(fixture.headers.clone(), fixture.reachability.clone(), rig.tree_store.clone(), deficit);
     let result = voter.vote(&fixture.context());
+    assert_eq!(result.voting_blocks, 6, "only the virtual mergeset votes");
 
     let store = TestMemoryUmcTreeStore::<Hash, SignedWork>::new();
     let probe = fixture.ancestry_probe();
