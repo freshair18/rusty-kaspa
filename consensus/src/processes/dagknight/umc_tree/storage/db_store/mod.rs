@@ -15,10 +15,11 @@ use kaspa_database::prelude::{BatchDbWriter, DB, DbWriter, StoreError, StoreResu
 use kaspa_database::registry::DatabaseStorePrefixes;
 
 use super::super::records::{NodeRecord, NodeRef, Score, VersionMetadata};
+use super::super::versioned_umc_tree::{TreeVersionIds, UmcTree};
 use super::keys::{NodeKey, VersionKey};
 use super::store_api::{PublishedVersion, UmcTreeStore, UmcTreeStoreReader};
 use super::tree_encoding::{ScoreWire, ValueWire, decode_metadata, decode_node, encode_metadata, encode_node};
-use crate::model::stores::conflict_zone_coloring::ConflictZoneColoringKey;
+use crate::model::stores::conflict_zone_coloring::{ConflictZoneColoringKey, PrunedRegistration};
 
 /// RocksDB-backed store of published UMC tree records, sharing the database
 /// handle and anchor map of the owning consensus stores.
@@ -26,12 +27,12 @@ pub struct DbUmcTreeStore<T, S> {
     /// Database handle shared with the owning consensus stores.
     db: Arc<DB>,
     /// Key prefix byte of the node-records namespace.
-    pub(crate) node_prefix: u8,
+    node_prefix: u8,
     /// Key prefix byte of the version-metadata namespace.
-    pub(crate) version_prefix: u8,
+    version_prefix: u8,
     /// Map this store reads registrations from. Two live images over these
     /// namespaces must never both reserve.
-    pub(crate) version_map: VersionMap<ConflictZoneColoringKey>,
+    version_map: VersionMap<ConflictZoneColoringKey>,
     /// Placeholder tying the generic parameters to the store type. Uses a
     /// function pointer so the store owns no `T`/`S`: no drop glue and no
     /// drop-check interaction regardless of the type parameters.
@@ -50,18 +51,28 @@ impl<T, S> DbUmcTreeStore<T, S> {
             marker: PhantomData,
         }
     }
-
-    /// Commit `batch`, whoever built it.
-    pub(crate) fn write(&self, batch: WriteBatch) -> StoreResult<()> {
-        self.db.write(batch).map_err(StoreError::DbError)
-    }
 }
 
 impl<T: Clone + ValueWire, S: Score + ScoreWire> DbUmcTreeStore<T, S> {
+    /// Open a working tree in partition `k` from scratch or from
+    /// `versions.inherited_version`. New records use `versions.output_version`.
+    /// Panics if the inherited version is missing from partition `k`.
+    pub fn open_tree(&self, k: KType, versions: TreeVersionIds) -> UmcTree<'_, T, S, Self> {
+        UmcTree::open(self, k, versions)
+    }
+
+    /// Only prune versions that no surviving tree inherits.
+    pub fn stage_version_deletes(&self, batch: &mut WriteBatch, pruned: &[PrunedRegistration]) -> StoreResult<()> {
+        for registration in pruned {
+            self.stage_version_delete(batch, registration.key.k, registration.version)?;
+        }
+        Ok(())
+    }
+
     /// Add the tree version's node records and metadata to `batch`. The
     /// caller commits the batch. A duplicate version ID in this partition
     /// returns `KeyAlreadyExists` without adding writes.
-    pub(crate) fn stage_version_write(&self, batch: &mut WriteBatch, k: KType, published: &PublishedVersion<T, S>) -> StoreResult<()> {
+    fn stage_version_write(&self, batch: &mut WriteBatch, k: KType, published: &PublishedVersion<T, S>) -> StoreResult<()> {
         if self.metadata(k, published.version)?.is_some() {
             return Err(StoreError::KeyAlreadyExists(format!("umc version {} (k {k})", published.version)));
         }
@@ -91,6 +102,8 @@ impl<T: Clone + ValueWire, S: Score + ScoreWire> UmcTreeStoreReader<T, S> for Db
         self.version_map.get(key)
     }
 
+    // TODO(UMC PERFORMANCE): Benchmark repeated node and metadata reads during voting.
+    // If decoding dominates, reconsider caching decoded records and invalidate them after pruning.
     fn get_node(&self, k: KType, node: NodeRef) -> StoreResult<Option<NodeRecord<T, S>>> {
         let key = NodeKey::new(self.node_prefix, node.version, k, node.h, node.j);
         let Some(bytes) = self.db.get(key).map_err(StoreError::DbError)? else { return Ok(None) };
@@ -138,12 +151,18 @@ impl<T: Clone + ValueWire, S: Score + ScoreWire> UmcTreeStore<T, S> for DbUmcTre
     }
 
     fn commit_version(&self, k: KType, published: PublishedVersion<T, S>) -> StoreResult<u64> {
-        let mut batch = WriteBatch::default();
-        self.stage_version_write(&mut batch, k, &published)?;
-        self.db.write(batch)?;
+        self.commit_version_with_batch(k, published, &mut WriteBatch::default())
+    }
+
+    fn commit_version_with_batch(&self, k: KType, published: PublishedVersion<T, S>, batch: &mut WriteBatch) -> StoreResult<u64> {
+        self.stage_version_write(batch, k, &published)?;
+        self.db.write(std::mem::take(batch))?;
         Ok(published.version)
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tree_tests;

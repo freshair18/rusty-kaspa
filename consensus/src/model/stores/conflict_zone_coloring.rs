@@ -321,10 +321,14 @@ impl DbConflictZoneColoringStore {
         self.access.delete(BatchDbWriter::new(batch), key)
     }
 
-    /// Drop the pruned registrations' coloring entries from the read cache. Call
+    /// Invalidate pruned colorings and their version registrations. Call
     /// it only after the batch built by `delete_rooted_range` committed, so a
     /// concurrent read cannot refill what it removed.
     pub fn forget_rooted(&self, pruned: &[PrunedRegistration]) {
+        if pruned.is_empty() {
+            return;
+        }
+        self.versions.clear_entry_cache();
         self.access.remove_cached_many(pruned.iter().map(|r| r.key.clone()));
     }
 }

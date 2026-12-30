@@ -24,7 +24,7 @@ use crate::{
     },
     processes::{
         dagknight::{
-            umc_tree::{AncestryProbe, Arrival, CachedUmcTreeStore, TreeCacheCapacities, TreeVersionIds, UmcTreeStore},
+            umc_tree::{AncestryProbe, Arrival, DbUmcTreeStore, TreeVersionIds, UmcTreeStore},
             umc_voting::ColoringReader,
         },
         difficulty::calc_work,
@@ -230,14 +230,14 @@ impl Fixture {
         events
     }
 
-    /// A DB-backed UMC tree facade carrying the fixture zone's states: each chain
+    /// A DB-backed UMC tree store carrying the fixture zone's states: each chain
     /// block's state is published at the id its anchor key registers, extending its
     /// selected anchor's state with its coloring arrivals, exactly the state image
     /// a vote resumes from.
     pub fn tree_rig(&self) -> TreeRig {
         let (lifetime, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
         let versions = VersionMap::new(db.clone(), VersionNamespaces::CONFLICT_ZONES, 16);
-        let tree_store = Arc::new(CachedUmcTreeStore::new(db, versions, TreeCacheCapacities::PRODUCTION));
+        let tree_store = Arc::new(DbUmcTreeStore::new(db, versions));
         let chain = self.chain();
         let mut state_ids: HashMap<Hash, u64> = HashMap::new();
         for &block in &chain {
@@ -255,8 +255,8 @@ impl Fixture {
 }
 
 pub struct TreeRig {
-    /// The facade the votes run over.
-    pub tree_store: Arc<CachedUmcTreeStore<Hash, SignedWork>>,
+    /// The store the votes run over.
+    pub tree_store: Arc<DbUmcTreeStore<Hash, SignedWork>>,
     /// Keeps the database alive; declared last so it drops after the stores.
     _lifetime: DbLifetime,
 }

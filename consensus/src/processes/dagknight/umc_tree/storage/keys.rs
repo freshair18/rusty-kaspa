@@ -1,10 +1,7 @@
-//! Byte-keyed storage layout of the UMC tree: zerocopy key structs shared by the
-//! memory and database levels, so cache order equals DB order.
+//! Byte layout of UMC tree keys in RocksDB.
 //!
 //! All multi-byte fields are big-endian, so bytewise order equals numeric order.
-//! Keys are version-major: the records of one version are one key range, and a
-//! map keyed by them keeps the lowest versions first. `k` is `KType` (`u16`, two
-//! bytes). Namespace prefix bytes come from the `DatabaseStorePrefixes` registry.
+//! Keys are version-major, so the records of one version occupy one key range.
 
 use zerocopy::byteorder::big_endian::{U16, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};

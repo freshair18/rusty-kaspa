@@ -14,7 +14,7 @@ use rand::{Rng, SeedableRng};
 use super::super::TestMemoryUmcTreeStore;
 use super::super::UmcTreeStoreReader;
 use super::super::test_support::{AnchorInput, anchor_key};
-use super::super::{CachedUmcTreeStore, TreeCacheCapacities};
+use super::super::DbUmcTreeStore;
 use crate::processes::dagknight::umc_voting::SignedWork;
 use kaspa_database::prelude::{VersionMap, VersionNamespaces};
 
@@ -204,16 +204,12 @@ fn scan_leaves_reads_without_pushing() {
     assert_eq!(scanned, vec![(1, 1), (2, 2)]);
 }
 
-/// The same algorithm runs unchanged over the facade backed by a temp DB,
+/// The same algorithm runs unchanged over the store backed by a temp DB,
 /// proving the `St: UmcTreeStore` abstraction end to end.
 #[test]
-fn algorithm_against_facade_over_temp_db() {
+fn algorithm_against_store_over_temp_db() {
     let (_lifetime, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
-    let stores = CachedUmcTreeStore::<u64, i64>::new(
-        db.clone(),
-        VersionMap::new(db, VersionNamespaces::CONFLICT_ZONES, 0),
-        TreeCacheCapacities { nodes: 100, metadata: 100 },
-    );
+    let stores = DbUmcTreeStore::<u64, i64>::new(db.clone(), VersionMap::new(db, VersionNamespaces::CONFLICT_ZONES, 0));
     let v0 = {
         let mut b = begin_fresh(&stores, 3, None);
         for v in 0..4 {

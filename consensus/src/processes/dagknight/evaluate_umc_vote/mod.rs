@@ -14,7 +14,7 @@ use crate::{
     },
     processes::{
         dagknight::{
-            umc_tree::{AncestryProbe, Arrival, CachedUmcTreeStore, SegmentTree, TreeVersionIds, UmcTreeStoreReader, meets_deficit},
+            umc_tree::{AncestryProbe, Arrival, DbUmcTreeStore, SegmentTree, TreeVersionIds, UmcTreeStoreReader, meets_deficit},
             umc_voting::{SignedWork, UmcVoter, UmcVotingContext, VoteResult, foreign_reds, merged_blues},
         },
         difficulty::calc_work,
@@ -33,7 +33,7 @@ pub struct TreeUmcVoter<O: HeaderStoreReader, R: ReachabilityStoreReader + Clone
     /// Reachability behind the ancestry probes.
     reachability_service: MTReachabilityService<R>,
     /// The store holding the selected anchor's committed tree.
-    store: Arc<CachedUmcTreeStore<Hash, SignedWork>>,
+    store: Arc<DbUmcTreeStore<Hash, SignedWork>>,
     /// Work the root minimum may fall short of.
     deficit: SignedWork,
 }
@@ -43,7 +43,7 @@ impl<O: HeaderStoreReader, R: ReachabilityStoreReader + Clone> TreeUmcVoter<O, R
     pub fn new(
         headers_store: Arc<O>,
         reachability_service: MTReachabilityService<R>,
-        store: Arc<CachedUmcTreeStore<Hash, SignedWork>>,
+        store: Arc<DbUmcTreeStore<Hash, SignedWork>>,
         deficit: SignedWork,
     ) -> Self {
         Self { headers_store, reachability_service, store, deficit }
@@ -58,6 +58,8 @@ impl<O: HeaderStoreReader, R: ReachabilityStoreReader + Clone> UmcVoter for Tree
 
         let key = ConflictZoneColoringKey::new(ctx.conflict_genesis, ctx.virtual_cd.selected_anchor, ctx.k, false);
         let anchor = self.store.registered_version_id(&key).expect("anchor lookup failed").expect("missing committed anchor");
+        // TODO(UMC PERFORMANCE): Measure how much work consecutive virtual votes repeat.
+        // Reconsider reusing a previous vote only when its events are an exact prefix and its state can be pruned.
         // VersionMap reserves u64::MAX as its unloaded sentinel. Only this tree's in-memory records use it.
         let mut tree = self.store.open_tree(ctx.k, TreeVersionIds { inherited_version: Some(anchor), output_version: u64::MAX });
         let voting_blocks = events.len() as u64;

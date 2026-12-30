@@ -1,5 +1,5 @@
 //! The UMC tree storage interface: the reader and store traits satisfied by
-//! the memory, database and facade levels.
+//! the memory and database stores.
 
 use std::collections::HashMap;
 

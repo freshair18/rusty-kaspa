@@ -16,7 +16,7 @@ use crate::model::stores::{
 };
 use crate::processes::dagknight::umc_tree::SegmentTree;
 use crate::processes::dagknight::umc_tree::{
-    AncestryProbe, Arrival, TestMemoryUmcTreeStore, TreeVersionIds, UmcTreeStore, test_support::test_facade,
+    AncestryProbe, Arrival, TestMemoryUmcTreeStore, TreeVersionIds, UmcTreeStore, test_support::test_tree_store,
 };
 use crate::processes::difficulty::calc_work;
 use crate::processes::reachability::tests::{DagBlock, DagBuilder};
@@ -105,7 +105,7 @@ fn deficit_boundary_of_umc_deficit_work_flips_acceptance_at_k_four() {
     let is_ancestor = |probe: AncestryProbe<'_, Hash>| reachability_service.is_dag_ancestor_of(*probe.leaf, *probe.block);
 
     let unit = SignedWork::from(calc_work(0x207fffff));
-    let (_lifetime, tree_store) = test_facade();
+    let (_lifetime, tree_store) = test_tree_store();
     let publish = |extends: Option<u64>, block: Hash| {
         let id = tree_store.register_version(ConflictZoneColoringKey::new(g, block, k, false)).unwrap();
         let mut builder = tree_store.open_tree(k, TreeVersionIds { inherited_version: extends, output_version: id });

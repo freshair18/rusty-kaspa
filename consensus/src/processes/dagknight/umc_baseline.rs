@@ -37,7 +37,7 @@ impl<O: HeaderStoreReader + 'static, R: ReachabilityStoreReader + Clone> Baselin
         Self { headers_store, reachability_service }
     }
 
-    // TODO: Consider computing the decision directly from descendant work without running the cascade.
+    // TODO(UMC PERFORMANCE): Consider computing the decision directly from descendant work without running the cascade.
     pub fn vote(&self, ctx: &UmcVotingContext<'_>) -> bool {
         let conflict_genesis = ctx.conflict_genesis;
         let subgroup = ctx.subgroup;

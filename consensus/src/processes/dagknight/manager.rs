@@ -735,7 +735,7 @@ mod tests {
     };
     use crate::processes::dagknight::stores::DagKnightStores;
     use crate::processes::dagknight::umc_tree::{
-        LeafScore, TestMemoryUmcTreeStore, NodeRecord, NodeRef, TreeCacheCapacities, UmcTreeStore, UmcTreeStoreReader, CachedUmcTreeStore,
+        LeafScore, TestMemoryUmcTreeStore, NodeRecord, NodeRef, UmcTreeStore, UmcTreeStoreReader, DbUmcTreeStore,
         VersionMetadata,
     };
     use crate::processes::dagknight::umc_voting::SignedWork;
@@ -2454,7 +2454,7 @@ mod tests {
     // States at coloring time: the insert wrapper publishes each colored
     // block's UMC state under the id the coloring registration allocated, and
     // init_root publishes the genesis state the same way. The tests observe
-    // the published states through the tree facade only; every expectation is
+    // the published states through the tree store only; every expectation is
     // recomputed from the fixture DAG and the colorings, never from the
     // state-building path.
 
@@ -2466,31 +2466,31 @@ mod tests {
 
     /// The shared-id-image store rig for the state-building tests: one
     /// temporary database carries the conflict-zone coloring store and the UMC
-    /// tree facade over one cloned version map, so a coloring insert's
+    /// tree store over one cloned version map, so a coloring insert's
     /// registration is the id the tree resolves and publishes at.
     struct ZoneStores {
         /// Shared database handle, for checks that read around the stores' caches.
         db: Arc<DB>,
         /// The conflict-zone coloring store over the rig's database.
         coloring_store: Arc<DbConflictZoneColoringStore>,
-        /// The UMC tree facade over the rig's database.
-        tree_store: Arc<CachedUmcTreeStore<Hash, SignedWork>>,
+        /// The UMC tree store over the rig's database.
+        tree_store: Arc<DbUmcTreeStore<Hash, SignedWork>>,
         /// Keeps the database alive; declared last so it drops after the stores
         /// that hold database references.
         _lt: DbLifetime,
     }
 
-    /// The committed manager under test: DB coloring store and tree facade over
+    /// The committed manager under test: DB coloring store and tree store over
     /// the rig, memory stores for the DAG sides.
     type ZoneManager =
         ConflictZoneManager<DbConflictZoneColoringStore, MemoryHeaderStore, MemoryRelationsStore, MemoryReachabilityStore>;
 
-    /// The shared-id-image rig: the coloring store and the tree facade over one temporary database.
+    /// The shared-id-image rig: the coloring store and the tree store over one temporary database.
     fn zone_stores() -> ZoneStores {
         let (_lt, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
         let versions = VersionMap::new(db.clone(), VersionNamespaces::CONFLICT_ZONES, 16);
         let coloring_store = Arc::new(DbConflictZoneColoringStore::new(db.clone(), CachePolicy::Count(16), versions.clone()));
-        let tree_store = Arc::new(CachedUmcTreeStore::new(db.clone(), versions, TreeCacheCapacities::PRODUCTION));
+        let tree_store = Arc::new(DbUmcTreeStore::new(db.clone(), versions));
         ZoneStores { db, coloring_store, tree_store, _lt }
     }
 
@@ -2662,7 +2662,7 @@ mod tests {
     fn assert_states_match_oracle(
         manager: &ZoneManager,
         reachability: &MTReachabilityService<MemoryReachabilityStore>,
-        tree: &CachedUmcTreeStore<Hash, SignedWork>,
+        tree: &DbUmcTreeStore<Hash, SignedWork>,
         root: Hash,
         k: KType,
         blocks: &[Hash],
@@ -3099,7 +3099,7 @@ mod anchor_search_probes {
     use crate::processes::dagknight::DagknightCounters;
     use crate::processes::dagknight::protocol::DagknightExecutor;
     use crate::processes::dagknight::umc_tree::TestMemoryUmcTreeStore;
-    use crate::processes::dagknight::umc_tree::test_support::test_facade_with_coloring;
+    use crate::processes::dagknight::umc_tree::test_support::test_tree_store_with_coloring;
     use crate::processes::reachability::tests::{DagBlock, DagBuilder};
     use kaspa_consensus_core::blockhash::ORIGIN;
     use kaspa_consensus_core::header::Header;
@@ -4093,7 +4093,7 @@ mod anchor_search_probes {
                 MTReachabilityService::new(reachability.clone()),
             );
             topology_store.insert(h(1), Arc::new(topology.genesis_ghostdag_data())).unwrap();
-            let (tree_lifetime, tree_store, coloring_store) = test_facade_with_coloring();
+            let (tree_lifetime, tree_store, coloring_store) = test_tree_store_with_coloring();
             let executor = Executor {
                 genesis_hash: h(1),
                 coloring_store: Arc::new(NodeColoringStore::new(coloring_store)),

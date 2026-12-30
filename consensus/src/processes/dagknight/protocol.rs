@@ -26,7 +26,7 @@ use crate::{
             manager::ConflictZoneManager,
             rank_search::RankSearcher,
             tie_breaking::{DagknightTieBreaker, TieBreakContext, TieBreaker},
-            umc_tree::CachedUmcTreeStore,
+            umc_tree::DbUmcTreeStore,
             umc_voting::VoteResult,
         },
         reachability::relations::FutureIntersectRelations,
@@ -95,7 +95,7 @@ pub struct DagknightExecutor<
     pub coloring_store: Arc<C>,
     pub headers_store: Arc<O>,
     pub relations_store: Arc<RwLock<D>>,
-    pub umc_tree_store: Arc<CachedUmcTreeStore<Hash, SignedWork>>,
+    pub umc_tree_store: Arc<DbUmcTreeStore<Hash, SignedWork>>,
     pub reachability_service: MTReachabilityService<R>,
     pub counters: Arc<DagknightCounters>,
 }
@@ -619,7 +619,7 @@ mod tests {
     use crate::model::stores::conflict_zone_coloring::DbConflictZoneColoringStore;
     use crate::model::stores::ghostdag::{GhostdagStore, GhostdagStoreReader};
     use crate::model::stores::headers::MemoryHeaderStore;
-    use crate::processes::dagknight::umc_tree::test_support::test_facade_with_coloring;
+    use crate::processes::dagknight::umc_tree::test_support::test_tree_store_with_coloring;
     use crate::processes::ghostdag::protocol::GhostdagManager;
     use crate::processes::reachability::tests::r#gen::generate_complex_dag;
     use crate::{
@@ -682,7 +682,7 @@ mod tests {
 
         coloring_ghostdag_store.insert(genesis_hash, Arc::new(coloring_gd_manager.genesis_ghostdag_data())).unwrap();
 
-        let (_lt, tree_store, coloring_store) = test_facade_with_coloring();
+        let (_lt, tree_store, coloring_store) = test_tree_store_with_coloring();
         let dk_executor = DagknightExecutor {
             genesis_hash,
             coloring_store: coloring_store.clone(),
@@ -884,7 +884,7 @@ mod tests {
 
         topology_ghostdag_store.insert(genesis_hash, Arc::new(topology_gd_manager.genesis_ghostdag_data())).unwrap();
 
-        let (_lt, tree_store, coloring_store) = test_facade_with_coloring();
+        let (_lt, tree_store, coloring_store) = test_tree_store_with_coloring();
         let dk_executor = DagknightExecutor {
             genesis_hash,
             coloring_store: coloring_store.clone(),
@@ -962,7 +962,7 @@ mod tests {
         let mut relations = MemoryRelationsStore::new();
         let headers_store = Arc::new(MemoryHeaderStore::new());
 
-        let (_lt, tree_store, coloring_store) = test_facade_with_coloring();
+        let (_lt, tree_store, coloring_store) = test_tree_store_with_coloring();
         let dk_executor = DagknightExecutor {
             genesis_hash,
             coloring_store: coloring_store.clone(),
@@ -1078,7 +1078,7 @@ mod tests {
         t1_header.daa_score = 1;
         headers_store.insert(Arc::new(t1_header));
 
-        let (_lt, tree_store, coloring_store) = test_facade_with_coloring();
+        let (_lt, tree_store, coloring_store) = test_tree_store_with_coloring();
         let dk_executor = DagknightExecutor {
             genesis_hash,
             coloring_store,
@@ -1128,7 +1128,7 @@ mod tests {
         t2_header.daa_score = 1;
         headers_store.insert(Arc::new(t2_header));
 
-        let (_lt, tree_store, coloring_store) = test_facade_with_coloring();
+        let (_lt, tree_store, coloring_store) = test_tree_store_with_coloring();
         let dk_executor = DagknightExecutor {
             genesis_hash,
             coloring_store,
@@ -1212,7 +1212,7 @@ mod tests {
                 side2 = add_chain_side(&mut builder, &headers_store, genesis, side2_len, &mut next_id);
             }
 
-            let (db_lifetime, tree_store, coloring_store) = test_facade_with_coloring();
+            let (db_lifetime, tree_store, coloring_store) = test_tree_store_with_coloring();
             let executor = DagknightExecutor {
                 genesis_hash: genesis,
                 coloring_store,

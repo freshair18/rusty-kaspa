@@ -8,7 +8,7 @@ use kaspa_database::prelude::{CachePolicy, ConnBuilder, StoreResult, VersionMap,
 use kaspa_database::utils::DbLifetime;
 use kaspa_hashes::Hash;
 
-use super::{CachedUmcTreeStore, SegmentTree, TreeCacheCapacities, TreeVersionIds, UmcTree, UmcTreeStore};
+use super::{DbUmcTreeStore, SegmentTree, TreeVersionIds, UmcTree, UmcTreeStore};
 use crate::model::stores::conflict_zone_coloring::{ConflictZoneColoringKey, DbConflictZoneColoringStore};
 use crate::processes::dagknight::umc_voting::SignedWork;
 
@@ -37,23 +37,21 @@ pub(crate) fn register<St: UmcTreeStore<u64, i64>>(store: &St, k: KType, anchor:
     builder.publish()
 }
 
-/// A UMC tree facade over its own temporary database and version map, with
-/// the production cache capacities. The caller drops the returned lifetime
-/// after everything built on the facade.
-pub(crate) fn test_facade() -> (DbLifetime, Arc<CachedUmcTreeStore<Hash, SignedWork>>) {
+/// A UMC tree store over its own temporary database and version map.
+pub(crate) fn test_tree_store() -> (DbLifetime, Arc<DbUmcTreeStore<Hash, SignedWork>>) {
     let (lt, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
     let versions = VersionMap::new(db.clone(), VersionNamespaces::CONFLICT_ZONES, 16);
-    (lt, Arc::new(CachedUmcTreeStore::new(db, versions, TreeCacheCapacities::PRODUCTION)))
+    (lt, Arc::new(DbUmcTreeStore::new(db, versions)))
 }
 
-/// A UMC tree facade and a committed coloring store over one temporary
+/// A UMC tree store and a committed coloring store over one temporary
 /// database and one version map: the production sharing of one id image,
 /// for rigs that both insert colorings and publish states. The caller drops
 /// the returned lifetime after everything built on the stores.
-pub(crate) fn test_facade_with_coloring() -> (DbLifetime, Arc<CachedUmcTreeStore<Hash, SignedWork>>, Arc<DbConflictZoneColoringStore>)
+pub(crate) fn test_tree_store_with_coloring() -> (DbLifetime, Arc<DbUmcTreeStore<Hash, SignedWork>>, Arc<DbConflictZoneColoringStore>)
 {
     let (lt, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
     let versions = VersionMap::new(db.clone(), VersionNamespaces::CONFLICT_ZONES, 16);
     let coloring = Arc::new(DbConflictZoneColoringStore::new(db.clone(), CachePolicy::Count(16), versions.clone()));
-    (lt, Arc::new(CachedUmcTreeStore::new(db, versions, TreeCacheCapacities::PRODUCTION)), coloring)
+    (lt, Arc::new(DbUmcTreeStore::new(db, versions)), coloring)
 }

@@ -9,7 +9,7 @@
 //! [TreeVersionIds] identifies the version to inherit, if any, and the version
 //! to write. Updates reuse untouched nodes from the inherited version.
 //! [UmcTree::into_published_version] collects the changes for [UmcTreeStore]
-//! to commit. Production uses [CachedUmcTreeStore] backed by [DbUmcTreeStore].
+//! to commit. Production uses [DbUmcTreeStore].
 
 mod records;
 mod segment_tree_interface;
@@ -24,7 +24,7 @@ pub use records::{LeafScore, NodeCoordinate, NodeRecord, NodeRef, Score, Version
 pub use segment_tree_interface::SegmentTree;
 #[cfg(test)]
 pub use storage::TestMemoryUmcTreeStore;
-pub use storage::{CachedUmcTreeStore, DbUmcTreeStore, NodeKey, TreeCacheCapacities, VersionKey};
+pub use storage::{DbUmcTreeStore, NodeKey, VersionKey};
 pub use storage::{PublishedVersion, UmcTreeStore, UmcTreeStoreReader};
 pub use storage::{ScoreWire, SignedWorkWire, ValueWire};
 pub use versioned_umc_tree::{AncestryProbe, Arrival, TreeVersionIds, UmcTree};

@@ -1,7 +1,7 @@
 //! An exact, unbounded in-memory UMC tree store for tests, keyed exactly as
 //! the database level keys records.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use kaspa_consensus_core::KType;
@@ -13,7 +13,6 @@ use super::super::records::{NodeRecord, NodeRef, Score, VersionMetadata};
 use super::super::versioned_umc_tree::{TreeVersionIds, UmcTree};
 use super::keys::{NodeKey, VersionKey};
 use super::store_api::{PublishedVersion, UmcTreeStore, UmcTreeStoreReader};
-use super::version_cache::VersionCache;
 use crate::model::stores::conflict_zone_coloring::ConflictZoneColoringKey;
 
 /// Exact unbounded in-memory store, keyed as the database level keys records.
@@ -24,9 +23,9 @@ pub struct TestMemoryUmcTreeStore<T, S> {
     /// Next id to hand out; ids are never reused.
     next_version_id: AtomicU64,
     /// Published node records keyed exactly as the database level keys them.
-    nodes: Mutex<VersionCache<NodeKey, NodeRecord<T, S>>>,
+    nodes: Mutex<BTreeMap<NodeKey, NodeRecord<T, S>>>,
     /// Published version metadata keyed exactly as the database level keys it.
-    versions: Mutex<VersionCache<VersionKey, VersionMetadata>>,
+    versions: Mutex<BTreeMap<VersionKey, VersionMetadata>>,
     /// Registered version id of each anchor key.
     version_map: Mutex<HashMap<ConflictZoneColoringKey, u64>>,
 }
@@ -35,8 +34,8 @@ impl<T, S> Default for TestMemoryUmcTreeStore<T, S> {
     fn default() -> Self {
         Self {
             next_version_id: AtomicU64::new(0),
-            nodes: Mutex::new(VersionCache::new(usize::MAX)),
-            versions: Mutex::new(VersionCache::new(usize::MAX)),
+            nodes: Mutex::new(BTreeMap::new()),
+            versions: Mutex::new(BTreeMap::new()),
             version_map: Mutex::new(HashMap::new()),
         }
     }

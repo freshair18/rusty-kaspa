@@ -22,7 +22,7 @@ use kaspa_consensus::{
         dagknight::{
             DagknightCounters,
             protocol::DagknightExecutor,
-            umc_tree::{CachedUmcTreeStore, TreeCacheCapacities},
+            umc_tree::DbUmcTreeStore,
         },
         reachability::tests::{DagBlock, DagBuilder},
     },
@@ -100,11 +100,11 @@ fn run_tie_breaking_at_k(k: KType) -> (Hash, usize) {
     let headers_store = Arc::new(MemoryHeaderStore::new());
 
     // The committed fills inside the benchmark build UMC states into this
-    // facade; the benchmark reads none of them.
+    // store; the benchmark reads none of them.
     let (_tree_store_lifetime, tree_store) = {
         let (lt, db) = create_temp_db!(ConnBuilder::default().with_files_limit(10));
         let versions = VersionMap::new(db.clone(), VersionNamespaces::CONFLICT_ZONES, 16);
-        (lt, Arc::new(CachedUmcTreeStore::new(db, versions, TreeCacheCapacities::PRODUCTION)))
+        (lt, Arc::new(DbUmcTreeStore::new(db, versions)))
     };
 
     let dk_executor = DagknightExecutor {
